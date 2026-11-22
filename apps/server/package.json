@@ -1,0 +1,1 @@
+{"name":"zone04-server","private":true,"type":"module","scripts":{"dev":"node src/main.mjs"},"dependencies":{"wasmoon":"^1.16.0"}}

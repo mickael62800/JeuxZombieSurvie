@@ -1,0 +1,437 @@
+local cards, combat, portals, missions, progression, perception, classes = ...
+local turns = {}
+local action_interval_ms = 1500
+local enemy_intro_ms = 3000
+local paid_commands = { ["open-door"] = true, search = true, attack = true, craft = true, ["throw-item"] = true, ["give-item"] = true }
+
+function turns.new(doors, portal_definitions, team_spawn)
+  local open_doors = {}
+  for id in pairs(doors) do open_doors[id] = false end
+  local actions_per_turn = progression.actions_per_turn(1)
+  local state = {
+    round = 1, active = 1, actions = actions_per_turn, actionLimit = actions_per_turn, revision = 0, phase = "setup",
+    doors = open_doors, catalog = cards.catalog, classes = classes.catalog, combinations = cards.combinations,
+    players = {
+      cards.player(team_spawn, "basic_rifle"),
+      cards.player(team_spawn, "pistol"),
+      cards.player(team_spawn, "baton")
+    },
+    portals = portals.new(portal_definitions),
+    enemies = {}, noises = {}, fires = {}, recipes = cards.recipes, mission = missions.new()
+  }
+  for index, class_id in ipairs({ "marksman", "medic", "brawler" }) do
+    classes.initialize(state.players[index], class_id)
+  end
+  missions.update(state)
+  return state
+end
+
+local function zombie_paths(state, neighbors, doors, edges, start)
+  local queue, distance, step = { start }, { [start] = 0 }, {}
+  local index = 1
+  while queue[index] do
+    local cell = queue[index]
+    for _, next_cell in ipairs(neighbors[cell]) do
+      if not distance[next_cell] and not perception.has_hedge(edges, cell, next_cell)
+        and perception.can_cross(state, doors, cell, next_cell) then
+        distance[next_cell] = distance[cell] + 1
+        step[next_cell] = step[cell] or next_cell
+        queue[#queue + 1] = next_cell
+      end
+    end
+    index = index + 1
+  end
+  return distance, step
+end
+
+local function visible_player(state, neighbors, doors, geometry, from)
+  local target, closest, first
+  for index, player in ipairs(state.players) do
+    if player.hp > 0 then
+      local range, step = perception.sight(state, neighbors, doors, geometry, from, player.cell)
+      if range and (not closest or range < closest) then
+        target, closest, first = index, range, step
+      end
+    end
+  end
+  return target, closest, first
+end
+
+local function start_player(state, index, random)
+  classes.begin_turn(state.players[index])
+  state.phase = "players"
+  state.active = index
+  state.actionLimit = progression.actions_per_turn(state.players[index].level) + cards.bonus(state.players[index], "bonusActions")
+  state.actions = state.actionLimit
+  portals.draw(state, random, false, progression.threat(state.players).multiplier)
+end
+
+local function next_player(state, after)
+  for index = after + 1, #state.players do
+    if state.players[index].hp > 0 then return index end
+  end
+end
+
+local function movement(state, neighbors, doors, terrain, geometry, player, to)
+  local from = player.cell
+  local adjacent = false
+  for _, cell in ipairs(neighbors[from]) do
+    if cell == to then adjacent = true break end
+  end
+  if not adjacent then return nil, "invalid_move" end
+  if not perception.can_cross(state, doors, from, to) then return nil, "door_closed" end
+
+  local obstacle = terrain.edges[from] and terrain.edges[from][to]
+  local water = terrain.water[to] == true
+  local base = math.max(obstacle and obstacle.cost or 1, water and 2 or 1)
+  local enemies = 0
+  for _, enemy in ipairs(state.enemies) do
+    if enemy.hp > 0 and enemy.cell == from then enemies = enemies + 1 end
+  end
+  local escape_multiplier = player.buffs.escape and 1 or math.max(1, enemies * 2)
+  local hedge = obstacle and obstacle.kind == "hedge"
+  local ambush = hedge and not visible_player(state, neighbors, doors, geometry, to)
+  return {
+    cell = to, cost = base * escape_multiplier, enemies = enemies,
+    obstacle = obstacle and obstacle.kind, water = water, ambush = ambush == true
+  }
+end
+
+local function nearby_ally(state, shooter)
+  for index, player in ipairs(state.players) do
+    if player ~= shooter and player.hp > 0 and player.cell == shooter.cell then
+      return index, player
+    end
+  end
+end
+
+local function can_throw(state, neighbors, doors, geometry, player, cell)
+  local range = perception.sight(state, neighbors, doors, geometry, player.cell, cell)
+  return range and range <= 2
+end
+
+function turns.options(state, neighbors, doors, interiors, terrain, geometry)
+  local options = { targets = {}, moves = {}, throwTargets = {}, canSearch = false, threat = progression.threat(state.players) }
+  if state.phase ~= "players" or state.pendingLoot or state.actions < 1 then return options end
+  local player = state.players[state.active]
+  options.searchError = cards.search_error(state, player, interiors)
+  options.canSearch = not options.searchError
+  for _, item in ipairs(player.bag) do
+    if cards.catalog[item].throwable then
+      for cell in pairs(geometry.cells) do
+        if can_throw(state, neighbors, doors, geometry, player, cell) then
+          options.throwTargets[#options.throwTargets + 1] = cell
+        end
+      end
+      table.sort(options.throwTargets)
+      break
+    end
+  end
+  for _, destination in ipairs(neighbors[player.cell]) do
+    local option = movement(state, neighbors, doors, terrain, geometry, player, destination)
+    if option then options.moves[#options.moves + 1] = option end
+  end
+  local target_cells = {}
+  for _, enemy in ipairs(state.enemies) do
+    local range = perception.sight(state, neighbors, doors, geometry, player.cell, enemy.cell)
+    if enemy.hp > 0 and range then
+      local target = target_cells[enemy.cell]
+      if target then
+        target.count = target.count + 1
+      else
+        local weapons = combat.weapons(player, range)
+        if #weapons > 0 then
+          local ally_present = range == 0 and nearby_ally(state, player) ~= nil
+          for _, weapon in ipairs(weapons) do
+            weapon.friendlyFire = ally_present and weapon.mode == "ranged"
+          end
+          target = { cell = enemy.cell, count = 1, range = range, weapons = weapons, defenseDice = combat.defense_dice(player) }
+          target_cells[enemy.cell] = target
+          options.targets[#options.targets + 1] = target
+        end
+      end
+    end
+  end
+  return options
+end
+
+local function regenerate_enemies(state, attacked_cell)
+  for _, enemy in ipairs(state.enemies) do
+    if enemy.hp > 0 and enemy.cell ~= attacked_cell then enemy.hp = enemy.maxHp end
+  end
+end
+
+local function resolve_fires(state)
+  for _, fire in ipairs(state.fires) do
+    local owner = state.players[fire.player]
+    local previous_kills = state.mission.kills
+    for _, enemy in ipairs(state.enemies) do
+      if enemy.cell == fire.cell and enemy.hp > 0 then
+        enemy.hp = math.max(0, enemy.hp - 2)
+        if enemy.hp == 0 then progression.award(owner, 1) end
+      end
+    end
+    missions.update(state)
+    if previous_kills < state.mission.requiredKills and state.mission.kills >= state.mission.requiredKills then
+      progression.award(owner, 3)
+    end
+  end
+  state.fires = {}
+end
+
+function turns.advance_enemies(state, neighbors, doors, geometry, now, random)
+  if state.phase ~= "enemies" or now < state.enemyDueAt then return end
+  state.enemyIntro = nil
+
+  local enemy = state.activeEnemy and state.enemies[state.activeEnemy]
+  while enemy and (enemy.hp == 0 or enemy.remaining == 0) do
+    state.activeEnemy = state.activeEnemy + 1
+    enemy = state.enemies[state.activeEnemy]
+  end
+
+  if enemy then
+    regenerate_enemies(state)
+    local target, range, first = visible_player(state, neighbors, doors, geometry, enemy.cell)
+    state.enemyMoved = false
+    state.enemyIntent = target and "sight" or nil
+    if target and range == 0 then
+      state.enemyMoved = nil
+      state.combat = combat.enemy_attack(enemy, state.players[target], target, random)
+      state.combat.sequence = state.revision + 1
+    else
+      if not target then
+        local distance, step = zombie_paths(state, neighbors, doors, geometry.edges, enemy.cell)
+        local sound = perception.loudest(state.noises, distance)
+        first = sound and step[sound]
+        if sound then state.enemyIntent = "noise" end
+      end
+      if first then
+        enemy.cell = first
+        state.enemyMoved = true
+      end
+    end
+    enemy.remaining = enemy.remaining - 1
+    state.enemyDueAt = now + action_interval_ms
+    if not next_player(state, 0) then
+      state.phase = "lost"
+      state.enemyDueAt = nil
+      state.activeEnemy = nil
+    end
+  else
+    resolve_fires(state)
+    portals.draw(state, random, true, progression.threat(state.players).multiplier)
+    portals.finish_appearance(state, now)
+    state.noises = {}
+    state.enemyIntent = nil
+    state.round = state.round + 1
+    start_player(state, next_player(state, 0), random)
+    state.activeEnemy = nil
+    state.enemyDueAt = nil
+    state.enemyMoved = nil
+  end
+  missions.update(state)
+  state.revision = state.revision + 1
+end
+
+local function finish_turn(state, now, random)
+  local next_index = next_player(state, state.active)
+  if next_index then
+    start_player(state, next_index, random)
+    return
+  end
+  local first_enemy
+  for index, enemy in ipairs(state.enemies) do
+    enemy.remaining = enemy.hp > 0 and enemy.budget or 0
+    if enemy.hp > 0 and not first_enemy then first_enemy = index end
+  end
+  state.phase = "enemies"
+  state.enemyIntro = true
+  state.actions = 0
+  state.activeEnemy = first_enemy
+  state.enemyDueAt = now + enemy_intro_ms
+end
+
+local function open_door(state, doors, player, destination, random)
+  local door = doors[destination]
+  if not door or (player.cell ~= door.inside and player.cell ~= door.outside) then return "door_out_of_reach" end
+  if state.doors[door.id] then return "door_already_open" end
+  local value = random(6)
+  local opened = value >= door.threshold
+  state.doors[door.id] = opened
+  if opened then portals.reveal_building(state, door, random) end
+  return nil, { value = value, opened = opened }
+end
+
+local function attack(state, neighbors, doors, geometry, player, destination, weapon, random)
+  local occupied = false
+  for _, enemy in ipairs(state.enemies) do
+    if enemy.hp > 0 and enemy.cell == destination then occupied = true break end
+  end
+  if not occupied then return "invalid_target" end
+  local range = perception.sight(state, neighbors, doors, geometry, player.cell, destination)
+  if not range then return "no_line_of_sight" end
+  local result = combat.attack(player, state.enemies, destination, range, weapon, random)
+  if not result then return "out_of_range" end
+  if range == 0 and result.ranged and result.dice[1] == 1 then
+    local index, ally = nearby_ally(state, player)
+    if ally then
+      ally.hp = ally.hp - 1
+      result.friendlyFire = { player = index, damage = 1 }
+    end
+  end
+  result.sequence = state.revision + 1
+  state.combat = result
+  if result.ranged then perception.noise(state, player.cell, 3) end
+  if result.eliminated > 0 then progression.award(player, result.eliminated) end
+end
+
+local function search(state, player, interiors, random)
+  local item = missions.object_at(state, player.cell)
+  if not item then return cards.search(state, player, interiors, random) end
+  local error_code = cards.search_error(state, player, interiors)
+  if error_code then return error_code end
+  item.found = true
+  progression.award(player, 3)
+  cards.consume_search(player, random)
+  return nil, nil, item.name
+end
+
+function turns.apply(state, neighbors, doors, interiors, terrain, geometry, random, player_index, command, destination, now)
+  if command == "start-game" then
+    if state.phase ~= "setup" or player_index ~= state.active then return "invalid_command" end
+    state.phase = "players"
+    portals.draw(state, random, false, progression.threat(state.players).multiplier)
+    state.revision = state.revision + 1
+    return
+  end
+  if state.appearance and now < state.appearance.endsAt then return "appearance_in_progress" end
+  if state.phase ~= "players" then return "not_player_phase" end
+  if player_index ~= state.active then return "wrong_turn" end
+  if state.pendingLoot and command ~= "resolve-loot" then return "loot_pending" end
+  if paid_commands[command] and state.actions < 1 then return "not_enough_actions" end
+
+  local player = state.players[player_index]
+  local error_code, door_roll, loot, objective, movement_roll, ability, attacked_cell
+  local action_cost = 1
+  local previous_budget = progression.actions_per_turn(player.level)
+  if command == "move" or command == "confirm-move" or command == "cross-barricade" then
+    local option, invalid = movement(state, neighbors, doors, terrain, geometry, player, destination)
+    if invalid then return invalid end
+    if option.cost > 1 and command == "move" then return "confirm_crossing" end
+    if state.actions < option.cost then return "not_enough_actions" end
+    action_cost = option.cost
+    if option.enemies > 0 then player.buffs.escape = nil end
+    player.cell = destination
+    if option.ambush then
+      local value = random(6)
+      movement_roll = { value = value, spawned = value == 1 }
+      if movement_roll.spawned then portals.ambush(state, destination) end
+    end
+    portals.trigger(state, destination)
+  elseif command == "open-door" then
+    error_code, door_roll = open_door(state, doors, player, destination, random)
+  elseif command == "search" then
+    error_code, loot, objective = search(state, player, interiors, random)
+    if loot then state.pendingLoot = loot end
+  elseif command == "resolve-loot" then
+    if not state.pendingLoot then return "no_pending_loot" end
+    action_cost = 0
+    error_code = cards.resolve_loot(player, state.pendingLoot, destination)
+    if not error_code then state.pendingLoot = nil end
+  elseif command == "attack" then
+    local weapon, cell = destination:match("^(%a+):([A-Z]%d+)$")
+    if not weapon then return "invalid_command" end
+    attacked_cell = cell
+    error_code = attack(state, neighbors, doors, geometry, player, cell, weapon, random)
+  elseif command == "craft" then
+    error_code, loot = cards.craft(player, destination)
+  elseif command == "give-item" then
+    local slot, recipient_id = destination:match("^([1-6]):([1-3])$")
+    local recipient = recipient_id and state.players[tonumber(recipient_id)]
+    if not recipient or recipient == player or recipient.hp <= 0 or recipient.cell ~= player.cell then
+      return "invalid_recipient"
+    end
+    error_code = cards.give(player, recipient, tonumber(slot))
+  elseif command == "throw-item" then
+    local index, cell = destination:match("^([1-6]):([A-Z]%d+)$")
+    index = tonumber(index)
+    local item = index and player.bag[index]
+    if not item or not cards.catalog[item].throwable then return "unknown_card" end
+    if not can_throw(state, neighbors, doors, geometry, player, cell) then return "invalid_throw" end
+    if item == "fire_vial" then
+      for _, fire in ipairs(state.fires) do
+        if fire.cell == cell then return "fire_exists" end
+      end
+      state.fires[#state.fires + 1] = { cell = cell, player = player_index }
+    else
+      perception.noise(state, cell, 3)
+    end
+    table.remove(player.bag, index)
+  elseif command == "choose-skill" then
+    action_cost = 0
+    error_code = classes.choose(player, destination)
+  elseif command == "use-skill" then
+    local allies = {}
+    for _, ally in ipairs(state.players) do
+      if ally.hp > 0 then
+        local range = perception.sight(state, neighbors, doors, geometry, player.cell, ally.cell)
+        if range and range <= 1 then allies[#allies + 1] = ally end
+      end
+    end
+    error_code, action_cost, ability = classes.use(state, player, destination, allies)
+  elseif command == "end-turn" then
+    action_cost = 0
+  else
+    action_cost = 0
+    error_code = cards.change(player, command, destination)
+  end
+  if error_code then return error_code end
+  if command == "move" or command == "confirm-move" or command == "cross-barricade" or command == "search" then
+    perception.noise(state, player.cell, 1)
+  elseif command == "open-door" then
+    perception.noise(state, player.cell, 2)
+  end
+  if action_cost > 0 then
+    regenerate_enemies(state, attacked_cell)
+    state.actions = state.actions - action_cost
+  end
+  local previous_kills = state.mission.kills
+  missions.update(state)
+  if previous_kills < state.mission.requiredKills and state.mission.kills >= state.mission.requiredKills then
+    progression.award(player, 3)
+  end
+  local gained_actions = progression.actions_per_turn(player.level) - previous_budget
+  state.actionLimit = state.actionLimit + gained_actions
+  state.actions = state.actions + gained_actions
+  if state.phase == "players" and command == "end-turn" then
+    finish_turn(state, now, random)
+  end
+  state.revision = state.revision + 1
+  portals.finish_appearance(state, now)
+  if state.enemyDueAt and state.appearance and now < state.appearance.endsAt then
+    state.enemyDueAt = state.appearance.endsAt + action_interval_ms
+  end
+  return nil, door_roll, loot, objective, movement_roll, ability
+end
+
+return turns
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
