@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { boardCenter, district } from '../../board/arcades'
-import { layerOf, surfaceShader } from './surfaces'
+import { layerOf, surfaceShader, type SurfaceName, type SurfaceSheet } from './surfaces'
 
 export const maxFigures = 32
 /** Couleur du vide autour du plateau, vers laquelle les abords se fondent. */
@@ -9,13 +9,14 @@ export const surroundColor = 0x111b20
 const { cellScale, columns, rows } = district
 
 /** Valeurs partagées par toutes les matières du décor. */
-export function createSharedUniforms(noise: T.Texture, surfaceMap: T.DataArrayTexture) {
+export function createSharedUniforms(noise: T.Texture, sheet: SurfaceSheet) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   return {
     time: { value: 0 },
     restless: { value: calm ? 0 : 1 },
     noiseMap: { value: noise },
-    surfaceMap: { value: surfaceMap },
+    surfaceMap: { value: sheet.texture },
+    surfaceMean: { value: sheet.averages },
     surround: { value: new T.Color(surroundColor) },
     boardMiddle: { value: new T.Vector2(boardCenter.x, boardCenter.z).multiplyScalar(cellScale) },
     boardHalf: { value: new T.Vector2(columns, rows).multiplyScalar(cellScale / 2) },
@@ -54,9 +55,35 @@ vec3 fadeOutskirts(vec3 color, vec2 place) {
 }
 `
 
+/** À placer après `commonShader`, dans un nuanceur de couleur seulement. */
+export const grainShader = /* glsl */`
+// Grain très fin, visible de près seulement : deux échelles mêlées pour qu’aucune trame ne se devine.
+float fineGrain(vec2 place, float strength) {
+  float near = 1. - smoothstep(.004, .02, length(fwidth(place)));
+  if (near <= 0.) return 1.;
+  float grit = texture2D(noiseMap, place * 1.9).b * .6 + texture2D(noiseMap, place.yx * .83 + .37).b * .4;
+  return 1. + (grit - .5) * strength * 2. * near;
+}
+`
+
+/** Matières que peut porter une pièce : image, largeur couverte, force de la couleur, force du relief. Une matière à fil suit la longueur de la pièce. */
+const stuffs = {
+  peinture: ['plaster', 1.9, .4, .5], bois: ['wood', 1.25, .95, 1.6], 'bois peint': ['paintwood', 1.2, .9, 1.5], écorce: ['bark', .7, 1, 2.6],
+  tôle: ['metal', 1.5, .85, .8], carrosserie: ['carpaint', 2.1, .9, .7], blindage: ['armor', 1.1, .9, 1.8], rouille: ['rust', 1.3, .9, 1.8],
+  pierre: ['stone', 1.6, .9, 1.4], béton: ['concrete', 1.9, .85, 1.2], tissu: ['fabric', .62, .95, 1.6], cuir: ['leather', .5, .95, 1.6], gravats: ['rubble', .9, .9, 2],
+} as const satisfies Record<string, readonly [SurfaceName, number, number, number]>
+export type Stuff = keyof typeof stuffs
+const stuffNames = Object.keys(stuffs) as Stuff[]
+/** Code rangé dans `look.w` : la matière, puis l’axe du fil (0 : aucun, 1 à 3 : x, y, z). */
+export const stuffCode = (stuff: Stuff, fibre = 0) => (1 + stuffNames.indexOf(stuff) * 4 + fibre) / 255
+const table = (type: string, name: string, read: (stuff: Stuff) => string) =>
+  `const ${type} ${name}[${stuffNames.length}] = ${type}[](${stuffNames.map(read).join(', ')});\n`
+
 /** Numéros des matières lues par le décor. */
-const layers = Object.entries({ BRICK: 'brick', PLASTER: 'plaster', CONCRETE: 'concrete', WOOD: 'wood', METAL: 'metal', FOLIAGE: 'foliage' } as const)
+const layers = Object.entries({ BRICK: 'brick', PLASTER: 'plaster', STONE: 'stone', FOLIAGE: 'foliage' } as const)
   .map(([name, surface]) => `#define ${name} ${layerOf(surface)}\n`).join('')
+  + table('int', 'stuffLayer', stuff => String(layerOf(stuffs[stuff][0]))) + table('float', 'stuffSize', stuff => stuffs[stuff][1].toFixed(2))
+  + table('float', 'stuffTint', stuff => stuffs[stuff][2].toFixed(2)) + table('float', 'stuffDepth', stuff => stuffs[stuff][3].toFixed(2))
 
 const vertexHead = /* glsl */`
 attribute vec4 look;
@@ -81,7 +108,7 @@ vPlace = (modelMatrix * vec4(transformed, 1.)).xyz;
 vFacing = mat3(modelMatrix) * objectNormal;
 `
 
-const fragmentHead = layers + commonShader + surfaceShader + /* glsl */`
+const fragmentHead = layers + commonShader + grainShader + surfaceShader + /* glsl */`
 varying vec4 vLook;
 varying vec3 vPlace;
 varying vec3 vFacing;
@@ -94,6 +121,21 @@ vec2 uprightPlace(float size) {
   vec2 place = facePlace(1. / size);
   return abs(vFacing.y) > .6 ? place : vec2(place.x, -place.y);
 }
+// Axes de l’image dans la scène. Avec un fil, le haut de l’image suit la longueur de la pièce.
+void faceAxes(int fibre, out vec3 u, out vec3 v) {
+  vec3 side = abs(vFacing);
+  int facing = side.y > .6 ? 1 : side.x > side.z ? 0 : 2;
+  int free = facing == 1 ? 0 : facing == 0 ? 2 : 0;
+  int up = 3 - facing - free;
+  if (fibre > 0 && fibre - 1 == free) { int kept = free; free = up; up = kept; }
+  u = vec3(free == 0, free == 1, free == 2);
+  v = vec3(up == 0, up == 1, up == 2) * (up == 1 ? -1. : 1.);
+}
+// Arêtes vives : la peinture y est partie, la matière claire apparaît.
+float edgeWear() {
+  float bend = length(fwidth(vFacing)) / max(length(fwidth(vPlace)), 1e-4);
+  return smoothstep(9., 24., bend);
+}
 `
 
 /** Usure peinte : taches, poussière sur le dessus, crasse près du sol. */
@@ -102,16 +144,22 @@ const wearBody = /* glsl */`
 vec4 wear = texture2D(noiseMap, facePlace(.21));
 float speck = texture2D(noiseMap, facePlace(.9)).g;
 diffuseColor.rgb *= .8 + .3 * wear.r + .1 * speck;
-// \`look.w\` nomme la matière d’une pièce sans lumière propre : fil du bois selon x, y ou z, tôle, peinture.
-int stuff = vLook.z > .002 ? 0 : int(vLook.w * 255. + .5);
-vec3 detail = vec3(1.);
-if (stuff >= 1 && stuff <= 3) {
-  vec3 side = abs(vFacing);
-  vec2 fibre = stuff == 1 ? (side.y > side.z ? vPlace.zx : vPlace.yx) : stuff == 2 ? (side.x > side.z ? vPlace.zy : vPlace.xy) : (side.y > side.x ? vPlace.xz : vPlace.yz);
-  detail = mix(vec3(1.), grainOf(WOOD, fibre / 1.25), .9);
-} else if (stuff == 4) detail = mix(vec3(1.), grainOf(METAL, uprightPlace(1.5)), .85);
-else if (stuff == 5) detail = mix(vec3(1.), grainOf(PLASTER, uprightPlace(1.9)), .32);
-diffuseColor.rgb *= detail;
+// \`look.w\` nomme la matière d’une pièce sans lumière propre.
+int code = vLook.z > .002 ? 0 : int(vLook.w * 255. + .5);
+vec3 tilt = vec3(0.);
+float polish = 0.;
+if (code > 0) {
+  int stuff = (code - 1) / 4;
+  vec3 u, v;
+  faceAxes((code - 1) % 4, u, v);
+  vec2 place = vec2(dot(vPlace, u), dot(vPlace, v)) / stuffSize[stuff];
+  vec3 detail = grainOf(stuffLayer[stuff], place);
+  polish = detail.g - 1.;
+  diffuseColor.rgb *= mix(vec3(1.), detail, stuffTint[stuff]);
+  tilt = reliefOf(stuffLayer[stuff], place, u, v, stuffDepth[stuff]);
+  diffuseColor.rgb *= fineGrain(facePlace(1.), .1);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + .03, edgeWear() * smoothstep(.3, .6, speck) * .6);
+}
 float above = smoothstep(.55, .95, vFacing.y);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .215, .175), above * smoothstep(.5, .85, wear.r) * .38 * (1. - vLook.z));
 diffuseColor.rgb *= mix(vec3(.5, .47, .46), vec3(1.), smoothstep(.06, .62, vPlace.y));
@@ -133,12 +181,17 @@ float rim = smoothstep(edge - .05, edge, broken) * (1. - bare);
 vec3 plaster = diffuseColor.rgb * (.8 + .3 * wear.r) * mix(vec3(1.), coat, .9);
 plaster *= 1. - .3 * smoothstep(.55, .9, texture2D(noiseMap, vec2(facePlace(.5).x, vPlace.y * .05)).r);
 plaster = mix(plaster, plaster * 1.35, rim * .7);
-vec3 rough = grainOf(CONCRETE, uprightPlace(2.3));
+vec3 rough = grainOf(STONE, uprightPlace(1.8));
 vec3 stone = diffuseColor.rgb * (.86 + .24 * speck.g) * mix(vec3(1.), rough, .8);
 float shown = max(bare, above);
 diffuseColor.rgb = vLook.z < .02 ? stone : mix(plaster, bricks, shown);
-// Les briques à nu sont en retrait de l’enduit.
-float height = vLook.z < .02 ? rough.g * .01 : mix(coat.g * .014 + .02, dot(bricks, vec3(.6, .9, .9)) * .045, shown);
+vec3 u, v;
+faceAxes(0, u, v);
+vec3 tilt = vLook.z < .02 ? reliefOf(STONE, uprightPlace(1.8), u, v, 1.3)
+  : shown > .5 ? reliefOf(BRICK, uprightPlace(1.7), u, v, 2.6) : reliefOf(PLASTER, uprightPlace(2.7), u, v, 1.6);
+// L’enduit s’arrête en marche nette au-dessus des briques, et y laisse une ombre.
+if (vLook.z >= .02) diffuseColor.rgb *= 1. - .45 * bare * (1. - smoothstep(edge + .015, edge + .06, broken));
+diffuseColor.rgb *= (1. + .25 * edgeWear() * step(vLook.z, .02)) * fineGrain(facePlace(1.), .13);
 diffuseColor.rgb *= mix(vec3(.42, .4, .4), vec3(1.), smoothstep(.05, .75, vPlace.y));
 `
 
@@ -146,7 +199,14 @@ diffuseColor.rgb *= mix(vec3(.42, .4, .4), vec3(1.), smoothstep(.05, .75, vPlace
 const leafBody = /* glsl */`
 #include <color_fragment>
 diffuseColor.rgb *= .8 + .45 * texture2D(noiseMap, vPlace.xz * .07 + vPlace.y * .05).r;
-diffuseColor.rgb *= mix(vec3(1.), grainOf(FOLIAGE, uprightPlace(1.1)), .55);
+if (vLook.y + vLook.z > .004) {
+  // Une feuille : nervure centrale, nervures obliques, pointe plus claire que la base.
+  vec2 blade = vLook.yz * 2. - 1.;
+  float middle = 1. - smoothstep(.02, .1, abs(blade.x));
+  float ribs = smoothstep(.55, 1., abs(sin((blade.y - abs(blade.x) * .9) * 11.)));
+  float rim = smoothstep(.72, 1., abs(blade.x) + abs(blade.y));
+  diffuseColor.rgb *= .74 + .34 * (blade.y * .5 + .5) + .3 * middle - .16 * ribs * (1. - middle) + .14 * rim;
+} else diffuseColor.rgb *= mix(vec3(1.), grainOf(FOLIAGE, uprightPlace(1.1)), .85);
 if (vPlace.y > .9) {
   float hidden = 0.;
   for (int index = 0; index < ${maxFigures}; index++) {
@@ -175,14 +235,14 @@ export function createSceneryMaterial(kind: Kind, shared: SharedUniforms) {
     shader.fragmentShader = fragmentHead + (sway ? leafHead : '') + shader.fragmentShader
       .replace('#include <color_fragment>', { prop: wearBody, wall: wallBody, leaf: leafBody }[kind])
       .replace('#include <roughnessmap_fragment>', kind === 'prop'
-        ? 'float roughnessFactor = clamp(vLook.x + (wear.r - .5) * .3 + above * .1, .05, 1.);' : 'float roughnessFactor = .9;')
+        ? 'float roughnessFactor = clamp(vLook.x + (wear.r - .5) * .3 + above * .1 - polish * .35, .05, 1.);' : 'float roughnessFactor = .9;')
       .replace('#include <metalnessmap_fragment>', kind === 'prop' ? 'float metalnessFactor = vLook.y;' : 'float metalnessFactor = 0.;')
       .replace('#include <emissivemap_fragment>', kind === 'prop'
         ? 'totalEmissiveRadiance += vColor.rgb * vLook.z * 7. * flicker(vLook.w);'
         : kind === 'leaf' ? 'totalEmissiveRadiance += diffuseColor.rgb * .05;' : '')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = fadeOutskirts(gl_FragColor.rgb, vPlace.xz);')
     if (kind !== 'leaf') shader.fragmentShader = shader.fragmentShader
-      .replace('#include <normal_fragment_maps>', `normal = embossed(normal, -vViewPosition, ${kind === 'wall' ? 'height' : 'detail.g * .008'});`)
+      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(tilt, 0.)).xyz);')
     // Les feuilles gardent leur normale peinte sur leurs deux faces.
     if (sway) shader.fragmentShader = shader.fragmentShader
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')

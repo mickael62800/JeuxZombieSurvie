@@ -2,7 +2,7 @@ import * as T from 'three'
 import { district } from '../board/arcades'
 import type { BoardTile } from '../board/types'
 import { painted, paintGround, type Footprint, type Strip } from './scenery/groundPaint'
-import { commonShader, type SharedUniforms } from './scenery/materials'
+import { commonShader, grainShader, type SharedUniforms } from './scenery/materials'
 import type { Noise } from './scenery/noise'
 import { paintScale } from './scenery/patterns'
 import { surfaceShader, surfaceSize, type SurfaceSheet } from './scenery/surfaces'
@@ -83,11 +83,11 @@ export function createGround(tiles: BoardTile[], noise: Noise, sheet: SurfaceShe
   const material = new T.MeshStandardMaterial()
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, shared, {
-      paintMap: { value: map }, reliefMap: { value: bumps }, kindMap: { value: kindMap }, origin: { value: origin }, extent: { value: extent },
+      paintMap: { value: map }, surfaceMap: shared.surfaceMap, reliefMap: { value: bumps }, kindMap: { value: kindMap }, origin: { value: origin }, extent: { value: extent },
     })
     shader.vertexShader = 'varying vec3 vPlace;\n' + shader.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = (modelMatrix * vec4(transformed, 1.)).xyz;')
-    shader.fragmentShader = commonShader + surfaceShader + /* glsl */`
+    shader.fragmentShader = commonShader + grainShader + surfaceShader + /* glsl */`
       varying vec3 vPlace;
       uniform sampler2D paintMap;
       uniform sampler2D kindMap;
@@ -110,16 +110,18 @@ export function createGround(tiles: BoardTile[], noise: Noise, sheet: SurfaceShe
         float nearby = 1. - smoothstep(coarse - .9, coarse + .1, level);
         float dry = smoothstep(.1, .5, bumpy.g);
         vec3 detail = vec3(1.);
+        vec3 tilt = vec3(0.);
         if (nearby > 0.) {
           vec3 sharp = textureGrad(surfaceMap, vec3(place, float(layer)), slideX, slideY).rgb;
           vec3 soft = textureLod(surfaceMap, vec3(place, float(layer)), coarse).rgb;
           detail = mix(vec3(1.), clamp(sharp / max(soft, .02), .35, 2.2), nearby * dry);
+          tilt = reliefOf(layer, place, vec3(1., 0., 0.), vec3(0., 0., 1.), 2.2) * nearby * dry;
         }
-        diffuseColor.rgb *= detail;
+        diffuseColor.rgb *= detail * fineGrain(vPlace.xz, .11 * dry);
         diffuseColor.rgb *= .84 + .32 * texture2D(noiseMap, vPlace.xz * .73).g;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(bumpy.g, .03, 1.);')
       .replace('#include <normal_fragment_maps>', /* glsl */`
-        vec2 texel = 1.4 / vec2(2048., 1536.);
+        vec2 texel = 1.4 / vec2(${(painted.width * paintScale / 2).toFixed(1)}, ${(painted.depth * paintScale / 2).toFixed(1)});
         vec2 slope = vec2(
           texture2D(reliefMap, spot + vec2(texel.x, 0.)).r - texture2D(reliefMap, spot - vec2(texel.x, 0.)).r,
           texture2D(reliefMap, spot + vec2(0., texel.y)).r - texture2D(reliefMap, spot - vec2(0., texel.y)).r);
@@ -127,7 +129,7 @@ export function createGround(tiles: BoardTile[], noise: Noise, sheet: SurfaceShe
         vec2 ripple = (texture2D(noiseMap, vPlace.xz * .35 + time * .012).rg - .5) * .05 * wet;
         vec3 painted = normalize(vec3(-slope.x * 1.15 + ripple.x, 1., -slope.y * 1.15 + ripple.y));
         if (dot(normal, (viewMatrix * vec4(0., 1., 0., 0.)).xyz) > .9) normal = normalize((viewMatrix * vec4(painted, 0.)).xyz);
-        normal = embossed(normal, -vViewPosition, dot(detail, vec3(.33)) * .012);`)
+        normal = normalize(normal + (viewMatrix * vec4(tilt, 0.)).xyz);`)
       .replace('#include <emissivemap_fragment>', /* glsl */`
         // Les flaques renvoient le ciel : bandes chaudes à l’ouest, bleu froid ailleurs.
         float shine = pow(1. - smoothstep(.02, .66, bumpy.g), 2.5);

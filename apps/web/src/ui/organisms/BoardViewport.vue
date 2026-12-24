@@ -18,7 +18,7 @@ onMounted(async () => {
   // Le message d’attente s’affiche avant la construction du plateau, qui occupe la page un instant.
   await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
   try {
-    const sheet = await loadSurfaces()
+    const sheet = await loadSurfaces('arcades')
     if (!host.value || disposed) return
     board = createBoard(host.value, sheet, cell => emit('select', cell), door => emit('door', door))
     emit('ready')

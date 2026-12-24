@@ -16,7 +16,7 @@ defineEmits<{ end: []; reconnect: []; restart: []; view: [player: number] }>()
     <div class="turn-footer-inner">
       <div class="turn-summary" aria-live="polite">
         <strong>{{ turn ? 'Manche ' + turn.round : 'Partie locale' }}</strong>
-        <small v-if="turn && !turn.enemyPhase && !turn.ended && turn.actions === 0">Clique sur Fin du tour pour passer la main.</small>
+        <small v-if="turn && !turn.enemyPhase && !turn.ended && turn.actions === 0">Actions dépensées : au suivant.</small>
         <small v-else-if="message">{{ message }}</small>
       </div>
       <div v-if="turn" class="turn-players" aria-live="polite">

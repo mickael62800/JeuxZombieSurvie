@@ -31,8 +31,8 @@ Depuis `apps/web`, lance `npm ci` puis `npm run dev`. La commande `npm run build
 - `src/scene/board.ts` assemble la scène et gère la caméra, la sélection et la libération des ressources.
 - `src/scene/ground.ts` dessine les sols. Les modules de `src/scene/models` dessinent les bâtiments, le décor et les figurines. Ces modules sont les points de remplacement pour les futurs modèles 3D.
 - `src/scene/dice.ts` lance les dés en 3D : une seule table, réutilisée par les combats, les portes et les haies. Un clic pose les dés tout de suite.
-- `src/scene/scenery/surfaces.ts` lit la planche de textures `src/assets/textures/surfaces.webp`. Les images d’origine sont dans `art/textures` ; `planche.py` les assemble.
-- `src/scene/rendering.ts` baisse la qualité d’image tout seul quand la machine peine, et retente un cran au-dessus à la visite suivante.
+- `src/scene/scenery/surfaces.ts` lit deux planches de textures : celle de la carte et une planche commune aux objets et aux personnages. Les images d’origine sont dans `art/textures` ; `planche.py` les assemble. `scenery/materials.ts` dit quelle matière porte chaque pièce.
+- `src/scene/rendering.ts` baisse la qualité d’image tout seul quand la machine peine, et remonte dès que l’image redevient fluide.
 - `src/ui` contient la page Vue, son gabarit, la vue 3D, la légende et les commandes.
 
 ## Partie locale
@@ -51,7 +51,7 @@ npm.cmd --prefix apps/web run dev
 
 Le navigateur transmet la destination et la révision courante à l’API via Vite. Le serveur conserve les parties en mémoire et les identifie avec un cookie de session. Lua applique les trois actions par joueur et valide les déplacements selon les connexions du plateau, dont les entrées des bâtiments. Après le dernier survivant encore debout, les robots jouent côté serveur : ils avancent tous en même temps, un pas toutes les 0,9 seconde, puis frappent un par un, toutes les 1,8 seconde. La caméra suit celui qui est le plus près d’un survivant.
 
-Le mode actuel alterne trois joueurs sur le même écran. Une fois la partie gagnée ou perdue, le bouton Nouvelle partie en relance une. Les comptes et le multijoueur réseau restent à implémenter.
+Le mode actuel alterne trois joueurs sur le même écran. Le tour passe au joueur suivant dès que toutes les actions sont dépensées ; le bouton Fin du tour sert à finir plus tôt. Une fois la partie gagnée ou perdue, le bouton Nouvelle partie en relance une. Les comptes et le multijoueur réseau restent à implémenter.
 
 
 

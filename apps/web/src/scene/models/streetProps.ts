@@ -215,10 +215,10 @@ export function drawRobotScrap(stage: Stage, random: Random, x: number, z: numbe
     const shell = 0x757772
     robotArm(k, .1, .07, .12, random.range(-.4, .4))
     if (random.chance(.5)) {
-      k.slab('plastron', [[-.2, 0], [.2, 0], [.26, .2], [.14, .36], [-.14, .36], [-.26, .2]], .09, shell, -.12, .05, -.02, { rx: -1.45, look: looks.satin })
+      k.slab('plastron', [[-.2, 0], [.2, 0], [.26, .2], [.14, .36], [-.14, .36], [-.26, .2]], .09, shell, -.12, .05, -.02, { rx: -1.45, look: looks.armor })
       k.cylinder(.05, .05, .02, 0x15191a, -.12, .13, -.18, { sides: 10, look: looks.glass })
     } else {
-      k.ball(.13, shell, -.18, .1, -.12, { sides: 2, look: looks.satin })
+      k.ball(.13, shell, -.18, .1, -.12, { sides: 2, look: looks.armor })
       k.box(.17, .045, .03, 0x0f1314, -.12, .1, -.01, { look: looks.glass, ry: .4 })
     }
     for (let bolt = 0; bolt < 5; bolt++) k.cylinder(.018, .018, .02, 0x4b5153, random.range(-.4, .4), 0, random.range(-.32, .32), { sides: 6, look: looks.metal })
@@ -264,8 +264,8 @@ export function drawStall(stage: Stage, random: Random, x: number, z: number, tu
     for (const px of [-.9, .9]) for (const pz of [-.32, .32]) k.box(.06, pz < 0 ? 1.75 : 1.5, .06, wood, px, 0, pz)
     k.box(1.86, .06, .7, wood, 0, .56, 0)
     k.box(1.86, .3, .04, 0x5c412c, 0, .27, .33)
-    for (let band = 0; band < 8; band++) k.box(.246, .025, .92, band % 2 ? 0x85846f : tint, -.86 + band * .246, 1.62 + Math.sin(band * .9) * .03, .02, { rx: .27, bevel: 0 })
-    for (let band = 0; band < 8; band++) k.box(.246, .13, .02, band % 2 ? 0x85846f : tint, -.86 + band * .246, 1.38 + Math.sin(band * .9) * .03, .47, { bevel: 0 })
+    for (let band = 0; band < 8; band++) k.box(.246, .025, .92, band % 2 ? 0x85846f : tint, -.86 + band * .246, 1.62 + Math.sin(band * .9) * .03, .02, { rx: .27, bevel: 0, look: looks.fabric })
+    for (let band = 0; band < 8; band++) k.box(.246, .13, .02, band % 2 ? 0x85846f : tint, -.86 + band * .246, 1.38 + Math.sin(band * .9) * .03, .47, { bevel: 0, look: looks.fabric })
     for (let box = 0; box < 4; box++) {
       k.box(.38, .13, .42, 0x7a5e41, -.68 + box * .45, .62, .02, { ry: random.range(-.1, .1), bevel: .01 })
       const fruit = random.pick([0x5c6b3b, 0x74463a, 0x6e5a34, 0x4b5c45])

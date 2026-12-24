@@ -124,8 +124,8 @@ function awning({ props }: Stage, random: Random, [main, stripe]: number[]) {
   const bands = 9
   for (let band = 0; band < bands; band++) {
     const x = (band - (bands - 1) / 2) * .235
-    props.box(.236, .022, .5, band % 2 ? stripe : main, x, 1.16 + x * sag, .3, { rx: .42, rz: sag, bevel: 0 })
-    props.box(.236, .1, .016, band % 2 ? stripe : main, x, .95 + x * sag, .53, { rz: sag, bevel: 0 })
+    props.box(.236, .022, .5, band % 2 ? stripe : main, x, 1.16 + x * sag, .3, { rx: .42, rz: sag, bevel: 0, look: looks.fabric })
+    props.box(.236, .1, .016, band % 2 ? stripe : main, x, .95 + x * sag, .53, { rz: sag, bevel: 0, look: looks.fabric })
   }
   for (const side of [-1, 1]) props.box(.025, .025, .46, 0x3a4143, side * 1.02, .98, .3, { look: looks.metal, bevel: 0, rx: -.12 })
 }

@@ -1,4 +1,4 @@
-import { layerOf, surfaces, surfaceSize, type SurfaceName, type SurfaceSheet } from './surfaces'
+import { layerOf, surfaceCells, surfaceSize, type SurfaceName, type SurfaceSheet } from './surfaces'
 
 /** `cells` : largeur couverte par le motif, en cases. */
 type Pattern = { color: HTMLCanvasElement; relief: HTMLCanvasElement; cells: number; layer: number }
@@ -6,7 +6,7 @@ type Pattern = { color: HTMLCanvasElement; relief: HTMLCanvasElement; cells: num
 export type PatternName = 'asphalt' | 'oldAsphalt' | 'pavement' | 'grass' | 'dirt' | 'parquet' | 'tiles' | 'checker' | 'tomettes' | 'concrete' | 'cobbles'
 
 /** Points par case du sol peint ; son relief en compte moitié moins. */
-export const paintScale = 128
+export const paintScale = 160
 
 export function createCanvas(width: number, height: number) {
   const canvas = document.createElement('canvas')
@@ -38,7 +38,7 @@ const tilesAcross = 8
 /** Prépare les motifs du sol à partir de la planche : couleur à l’échelle du plateau, hauteur tirée des nuances. */
 export function createPatterns({ image }: SurfaceSheet): Record<PatternName, Pattern> {
   function draw({ surface, tint, wash, rough, depth, checked }: Recipe): Pattern {
-    const { cells } = surfaces[surface]
+    const cells = surfaceCells[surface]
     const layer = layerOf(surface)
     const size = cells * paintScale
     const color = createCanvas(size, size)

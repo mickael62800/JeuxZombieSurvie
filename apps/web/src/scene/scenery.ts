@@ -6,6 +6,7 @@ import { drawArcadesScenery } from './models/arcadesScenery'
 import { drawBarricades } from './models/barricade'
 import { drawBuildings } from './models/building'
 import { createDoor } from './models/door'
+import { dressFigures } from './models/figureFinish'
 import { createExit, createHoldBeacon, createPortal, type HoldState } from './models/portal'
 import { createSceneryMaterial, createSharedUniforms, maxFigures, surroundColor } from './scenery/materials'
 import { createNoise, createNoiseTexture } from './scenery/noise'
@@ -26,7 +27,8 @@ export function createScenery(scene: T.Scene, tiles: BoardTile[], sheet: Surface
   scene.background = new T.Color(surroundColor)
   const noise = createNoise()
   const noiseTexture = createNoiseTexture(noise)
-  const shared = createSharedUniforms(noiseTexture, sheet.texture)
+  const shared = createSharedUniforms(noiseTexture, sheet)
+  dressFigures(sheet)
   const tileById = new Map(tiles.map(tile => [tile.cell.id, tile]))
   const stage = createStage()
 

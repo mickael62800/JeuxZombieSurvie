@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { finishFigure } from './figureFinish'
 
 type Gesture = 'tir' | 'attaque' | 'soin' | 'coup' | 'mort'
 type Loop = 'repos' | 'marche' | 'course'
@@ -79,6 +80,7 @@ export function createSurvivor(piece: T.Group, body: T.Object3D[], file: string,
       object.frustumCulled = false
       const material = object.material as T.MeshStandardMaterial
       if (!material.emissiveMap) material.color.setScalar(brightness)
+      finishFigure(material, ['rodeur', 'rapide', 'titan'].includes(file))
       if (weaponName && object.name === weaponName) weapon = object
     })
     await prepare?.(model)

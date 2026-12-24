@@ -47,7 +47,7 @@ type Damage = { wheels: ('pleine' | 'à plat' | 'absente')[]; hood?: boolean; do
 /** Berline ou citadine : caisse d’un seul tenant, habitacle vitré, 4,1 unités de long. */
 function car(k: Assembly, random: Random, tint: number, damage: Damage) {
   const body = damage.burnt ? 0x4a3f39 : tint
-  const skin = damage.burnt ? looks.rust : looks.satin
+  const skin = damage.burnt ? looks.rust : looks.carpaint
   const shade = damage.burnt ? 0x2f2926 : 0x2b3032
   const low: Point[] = [[1.98, .3], [2.03, .42], [2, .62], [1.86, .74], [.98, .86], [-1.3, .88], [-1.92, .82], [-2.02, .66], [-2.02, .36], [-1.95, .26],
     ...arch(-1.26, .36).reverse(), ...arch(1.24, .36).reverse()]
@@ -99,7 +99,7 @@ function car(k: Assembly, random: Random, tint: number, damage: Damage) {
 function deliveryVan(k: Assembly, damage: Damage) {
   const body = 0x66756c
   k.slab('fourgon', [[1.86, .3], [2.02, .62], [1.94, 1.36], [1.72, 1.72], [-1.98, 1.76], [-2.04, 1.68], [-2.04, .3], ...arch(-1.32, .37).reverse(), ...arch(1.24, .37).reverse()],
-    1.72, body, 0, 0, 0, { look: looks.satin, bevel: .08 })
+    1.72, body, 0, 0, 0, { look: looks.carpaint, bevel: .08 })
   k.box(3.6, .16, 1.4, dark, 0, .2, 0)
   k.box(.05, .2, 1.5, 0x101416, 1.97, 1.2, 0, { look: looks.glass, rz: .16 })
   k.box(.05, .06, 1.1, 0x23383c, 2.03, .78, 0, { look: looks.glass })
@@ -114,8 +114,8 @@ function deliveryVan(k: Assembly, damage: Damage) {
   k.box(1.5, .05, .9, 0x4d5a55, -.7, 1.75, 0, { look: looks.metal })
   for (let rib = 0; rib < 5; rib++) k.box(.05, .03, .86, 0x3f4a47, -1.26 + rib * .28, 1.8, 0, { look: looks.metal, bevel: 0 })
   k.box(.03, 1.16, 1.42, 0x15191a, -2.05, .46, 0)
-  k.at({ x: -2.05, y: .44, z: .74, ry: -.75 }, () => k.box(.06, 1.2, .72, body, 0, 0, .38, { look: looks.satin }))
-  k.at({ x: -2.05, y: .44, z: -.74, ry: .5 }, () => k.box(.06, 1.2, .72, body, 0, 0, -.38, { look: looks.satin }))
+  k.at({ x: -2.05, y: .44, z: .74, ry: -.75 }, () => k.box(.06, 1.2, .72, body, 0, 0, .38, { look: looks.carpaint }))
+  k.at({ x: -2.05, y: .44, z: -.74, ry: .5 }, () => k.box(.06, 1.2, .72, body, 0, 0, -.38, { look: looks.carpaint }))
   for (const [x, z, size] of [[-2.5, .3, .36], [-2.75, -.35, .28], [-2.42, -.2, .3]]) k.box(size, size * .7, size * .8, 0x6b553b, x, 0, z, { ry: x * 3, bevel: .012 })
   const spots: Point[] = [[1.24, .78], [1.24, -.78], [-1.32, .78], [-1.32, -.78]]
   spots.forEach(([x, z], index) => wheel(k, x, z, damage.wheels[index]))

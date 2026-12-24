@@ -7,16 +7,23 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 /** Dernière passe : rendu des tons, étalonnage chaud/froid, vignettage et grain contre les paliers. */
 const finish = {
   name: 'Finition',
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, toneMappingExposure: { value: 1.14 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, toneMappingExposure: { value: 1.14 }, pixel: { value: new T.Vector2(1, 1) }, sharpen: { value: .6 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   fragmentShader: /* glsl */`
     #include <common>
     #include <tonemapping_pars_fragment>
     uniform sampler2D tDiffuse;
     uniform float time;
+    uniform vec2 pixel;
+    uniform float sharpen;
     varying vec2 vUv;
     void main() {
+      // Accentuation bornée par les points voisins : les détails ressortent sans liseré clair.
       vec3 color = texture2D(tDiffuse, vUv).rgb;
+      vec3 up = texture2D(tDiffuse, vUv + vec2(0., pixel.y)).rgb, down = texture2D(tDiffuse, vUv - vec2(0., pixel.y)).rgb;
+      vec3 left = texture2D(tDiffuse, vUv - vec2(pixel.x, 0.)).rgb, right = texture2D(tDiffuse, vUv + vec2(pixel.x, 0.)).rgb;
+      vec3 low = min(color, min(min(up, down), min(left, right))), high = max(color, max(max(up, down), max(left, right)));
+      color = clamp(color + (color - (up + down + left + right) * .25) * sharpen * 1.6, low * .88, high * 1.1);
       float corner = length((vUv - .5) * vec2(1.05, 1.));
       color *= 1. - .42 * smoothstep(.42, .85, corner);
       color = NeutralToneMapping(color);
@@ -28,20 +35,28 @@ const finish = {
     }`,
 }
 
-/** Du plus beau au plus léger. `shadows` : une mise à jour des ombres toutes les n images. */
+/**
+ * Du plus beau au plus léger. `ratio` : points calculés par point d’écran, le premier cran calcule deux fois plus fin que l’écran puis réduit.
+ * `shadows` : une mise à jour des ombres toutes les n images.
+ */
 const qualities = [
-  { ratio: 2, samples: 4, shadows: 2, shadowSize: 4096, bloom: true },
-  { ratio: 1.25, samples: 4, shadows: 2, shadowSize: 2048, bloom: true },
-  { ratio: 1, samples: 2, shadows: 3, shadowSize: 2048, bloom: true },
-  { ratio: .8, samples: 0, shadows: 4, shadowSize: 1024, bloom: true },
-  { ratio: .62, samples: 0, shadows: 6, shadowSize: 1024, bloom: false },
+  { ratio: (screen: number) => Math.min(2, screen * 2), samples: 4, shadows: 2, shadowSize: 4096, bloom: true, sharpen: .55 },
+  { ratio: (screen: number) => Math.min(1.5, screen * 1.5), samples: 4, shadows: 2, shadowSize: 4096, bloom: true, sharpen: .6 },
+  { ratio: (screen: number) => Math.min(1.25, screen), samples: 4, shadows: 2, shadowSize: 2048, bloom: true, sharpen: .7 },
+  { ratio: () => 1, samples: 2, shadows: 3, shadowSize: 2048, bloom: true, sharpen: .7 },
+  { ratio: () => .8, samples: 0, shadows: 4, shadowSize: 1024, bloom: true, sharpen: .8 },
+  { ratio: () => .62, samples: 0, shadows: 6, shadowSize: 1024, bloom: false, sharpen: .8 },
 ]
-const slowFrameMs = 22
-/** Au-delà, l’image est si lente qu’on descend de deux crans d’un coup. */
-const crawlingFrameMs = 60
-const patienceMs = 1500
+/** Durée médiane d’une image au-delà de laquelle on allège, puis en deçà de laquelle on retente mieux. */
+const slowFrameMs = 24
+const smoothFrameMs = 18
+/** Les deux derniers crans sont flous : ils sont réservés aux machines vraiment à la peine. */
+const blurryLevel = 4
+const crawlingFrameMs = 42
+const windowMs = 1500
 const settlingMs = 2500
-const memory = 'zone04.qualite'
+const recoveryMs = 6000
+const memory = 'zone04.nettete'
 
 function remembered() {
   // On retente un cran au-dessus à chaque visite : la lenteur venait peut-être d’un autre programme.
@@ -59,13 +74,44 @@ export function createRendering(renderer: T.WebGLRenderer, scene: T.Scene, camer
   composer.addPass(bloom)
   composer.addPass(last)
 
-  const sharpest = renderer.getPixelRatio()
+  const screen = renderer.getPixelRatio()
   let level = remembered()
-  let slow = 0
+  /** Temps fluide exigé avant de remonter : quatre fois plus long après chaque échec. */
+  let recovery = recoveryMs
+  let climbed = false
   let settled = 0
-  let average = 16
+  let slowWindows = 0
+  let smooth = 0
+  let elapsed = 0
+  let spans: number[] = []
   let frame = 0
   let drawnAt = 0
+
+  function change(next: number) {
+    level = next
+    settled = slowWindows = smooth = 0
+    apply()
+    try { localStorage.setItem(memory, String(level)) } catch { /* Navigation privée : le réglage vaut pour cette visite. */ }
+  }
+
+  /** Juge la médiane d’une série d’images : un à-coup isolé, même long, ne change rien. */
+  function judge() {
+    const median = spans.sort((a, b) => a - b)[spans.length >> 1]
+    spans = []
+    elapsed = 0
+    if (settled < settlingMs) return
+    const limit = level + 1 >= blurryLevel ? crawlingFrameMs : slowFrameMs
+    slowWindows = median > limit ? slowWindows + 1 : 0
+    smooth = median < smoothFrameMs ? smooth + windowMs : 0
+    if (slowWindows > 1 && level < qualities.length - 1) {
+      if (climbed) recovery *= 4
+      climbed = false
+      change(level + 1)
+    } else if (smooth >= recovery && level > 0) {
+      climbed = true
+      change(level - 1)
+    }
+  }
 
   function apply() {
     const quality = qualities[level]
@@ -74,7 +120,8 @@ export function createRendering(renderer: T.WebGLRenderer, scene: T.Scene, camer
       buffer.samples = quality.samples
       buffer.dispose()
     }
-    composer.setPixelRatio(Math.min(sharpest, quality.ratio))
+    composer.setPixelRatio(quality.ratio(screen))
+    last.uniforms.sharpen.value = quality.sharpen
     bloom.enabled = quality.bloom
     setShadowSize(quality.shadowSize)
     renderer.shadowMap.autoUpdate = quality.shadows === 1
@@ -93,22 +140,19 @@ export function createRendering(renderer: T.WebGLRenderer, scene: T.Scene, camer
     },
     resize(width: number, height: number) {
       composer.setSize(width, height)
+      last.uniforms.pixel.value.set(1 / (width * screen), 1 / (height * screen))
     },
     render(delta: number, time: number) {
       // Sous 45 images par seconde pendant une seconde et demie, l’image passe au cran plus léger.
       // Durée réelle : celle des animations est plafonnée et cacherait une machine très lente.
       const now = performance.now()
-      const spent = drawnAt ? Math.min(1000, now - drawnAt) : delta
+      const spent = drawnAt ? now - drawnAt : delta
       drawnAt = now
-      settled += spent
-      average += (spent - average) * (1 - Math.exp(-spent / 270))
-      slow = settled > settlingMs && average > slowFrameMs && document.visibilityState === 'visible' ? slow + spent : 0
-      if (slow > patienceMs && level < qualities.length - 1) {
-        level = Math.min(qualities.length - 1, level + (average > crawlingFrameMs ? 2 : 1))
-        slow = settled = 0
-        average = 16
-        apply()
-        try { localStorage.setItem(memory, String(level)) } catch { /* Navigation privée : le réglage vaut pour cette visite. */ }
+      if (document.visibilityState === 'visible') {
+        spans.push(spent)
+        settled += spent
+        elapsed += spent
+        if (elapsed >= windowMs && spans.length > 2) judge()
       }
       const { shadows } = qualities[level]
       if (shadows > 1 && ++frame % shadows === 0) renderer.shadowMap.needsUpdate = true

@@ -32,7 +32,7 @@ const BoardViewport = defineAsyncComponent(loadBoard)
 async function preload() {
   await loadBoard()
   const [{ preloadModels }, { prepareSurfaces }] = await Promise.all([import('../scene/models/survivor'), import('../scene/scenery/surfaces')])
-  if (!ready.value) prepareSurfaces()
+  if (!ready.value) prepareSurfaces('arcades')
   preloadModels(['tireuse', 'medecin', 'combattant', 'rodeur', 'rapide', 'titan'])
   const { diceTable } = await import('../scene/dice')
   diceTable().warm()
@@ -385,6 +385,31 @@ const turn = computed(() => state.value && {
 
 const endSeen = ref(false)
 watch(() => state.value?.phase, phase => { if (phase !== 'won' && phase !== 'lost') endSeen.value = false })
+/** Temps laissé au survivant pour finir son geste, puis au joueur pour lire un résultat ouvert. */
+const lastGestureMs = 1100
+const lastResultMs = 1700
+const resultOpen = computed(() => !!(door.value && roll.value || crossing.value && movementRoll.value || attackCell.value && lastAttack.value))
+/** Le tour se termine seul quand toutes les actions sont dépensées et qu’aucun choix n’attend le joueur. */
+const turnSpent = computed(() => {
+  const game = state.value
+  if (!game || game.phase !== 'players' || game.actions > 0 || game.pendingLoot) return ''
+  if (busy.value || combatDice.value || appearanceLocked.value) return ''
+  if (pendingSkill.value && pendingSkill.value.key !== deferredSkill.value) return ''
+  return game.revision + (resultOpen.value ? ':résultat' : ':geste')
+})
+watch(turnSpent, (spent, _, onCleanup) => {
+  if (!spent) return
+  const timer = window.setTimeout(() => {
+    door.value = undefined
+    closeCrossing()
+    closeAttack()
+    aiming.value = undefined
+    crafting.value = false
+    void act('end-turn')
+  }, resultOpen.value ? lastResultMs : lastGestureMs)
+  onCleanup(() => window.clearTimeout(timer))
+})
+
 const ended = computed(() => (state.value?.phase === 'won' || state.value?.phase === 'lost') && !endSeen.value && !combatDice.value && !appearanceLocked.value)
 
 const legend = computed(() => [

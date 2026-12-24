@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { stuffCode, type Stuff } from './materials'
 
 /** Rugosité, métal, lumière propre (0 à 1) et phase de grésillement (0 = stable). */
 export type Look = readonly [number, number, number, number]
@@ -10,17 +11,35 @@ export const looks = {
   rust: [.88, .25, 0, 0],
   glass: [.08, .35, 0, 0],
   rubber: [.95, 0, 0, 0],
+  carpaint: [.5, .12, 0, stuffCode('carrosserie')],
+  armor: [.46, .3, 0, stuffCode('blindage')],
+  fabric: [.95, 0, 0, stuffCode('tissu')],
+  leather: [.62, 0, 0, stuffCode('cuir')],
+  stone: [.86, 0, 0, stuffCode('pierre')],
+  concrete: [.9, 0, 0, stuffCode('béton')],
+  rubble: [.95, 0, 0, stuffCode('gravats')],
 } satisfies Record<string, Look>
 
-/** Teintes de bois du décor : ces pièces reçoivent veines et nœuds. */
-const woods = new Set([0x6e4f35, 0x4d3828, 0x6e4a30, 0x6b4a32, 0x352a24, 0x5c412c, 0x583a28, 0x75523a, 0x6e5a34, 0x5b4635, 0x6d6355])
+/** Pièces reconnues à leur teinte, quand le dessin ne précise pas leur matière. */
+const byTint = new Map<number, Stuff>([
+  ...[0x6e4f35, 0x4d3828, 0x6e4a30, 0x6b4a32, 0x352a24, 0x5c412c, 0x583a28, 0x75523a, 0x6e5a34, 0x5e4230, 0x4a3326, 0x7a573b, 0x6b4a34, 0x7a5e41].map(tint => [tint, 'bois'] as const),
+  ...[0x3f6f70, 0x4a7c7c, 0x4f8081, 0x7a7565].map(tint => [tint, 'bois peint'] as const),
+  ...[0x5b4635, 0x6d6355].map(tint => [tint, 'écorce'] as const),
+  ...[0xa39c8b, 0x567f7e, 0xb0a996, 0x4e6a73, 0x7a4b45, 0x7e7564, 0x77705a, 0x85846f, 0x8b8a7c].map(tint => [tint, 'tissu'] as const),
+  ...[0x5a3f34, 0x2f2622].map(tint => [tint, 'cuir'] as const),
+  ...[0x9f917b, 0x7d766a, 0x8f8674, 0x77716a, 0x6a665f, 0x827b6f].map(tint => [tint, 'pierre'] as const),
+  ...[0x827d73, 0x5e5b55, 0x6b6760, 0x55524d].map(tint => [tint, 'béton'] as const),
+])
+const grained = new Set<Stuff>(['bois', 'bois peint', 'écorce'])
 
-/** Matière d’une pièce sans lumière propre, lue par le nuanceur : 1 à 3 bois selon son fil, 4 tôle, 5 peinture. */
-function stuffOf(tint: number, [rough, metal, light, phase]: Look, fibre: number) {
+/** Matière d’une pièce sans lumière propre, lue par le nuanceur dans `look.w`. */
+function stuffOf(tint: number, look: Look, fibre: number) {
+  const [rough, metal, light, phase] = look
   if (light || phase) return phase
-  if (rough < .2 || rough > .93) return 0
-  if (woods.has(tint)) return (fibre + 1) / 255
-  return (metal > .02 ? 4 : 5) / 255
+  if (rough < .2 || look === looks.rubber) return 0
+  if (look === looks.rust) return stuffCode('rouille')
+  const stuff = byTint.get(tint) ?? (metal > .02 ? 'tôle' : 'peinture')
+  return stuffCode(stuff, grained.has(stuff) ? fibre + 1 : 0)
 }
 
 export const glow = (strength: number, phase = 0): Look => [.6, 0, strength, phase]
@@ -181,7 +200,8 @@ export function createAssembly() {
       normal[vertices * 4 + 1] = Math.round(vector.y * 127)
       normal[vertices * 4 + 2] = Math.round(vector.z * 127)
       paint.toArray(color, vertices * 3)
-      for (let channel = 0; channel < 4; channel++) look[vertices * 4 + channel] = Math.round(aspect[channel] * 255)
+      // Place du sommet dans la feuille, pour y dessiner les nervures.
+      look.set([aspect[0], (side + 1) / 2, (up + 1) / 2, aspect[3]].map(value => Math.round(value * 255)), vertices * 4)
       vertices++
     }
     index.set([vertices - 4, vertices - 3, vertices - 2, vertices - 4, vertices - 2, vertices - 1], indices)

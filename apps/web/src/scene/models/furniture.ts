@@ -15,7 +15,7 @@ const wall = -1.16
 function bed(k: Assembly, random: Random) {
   k.box(1.95, .2, .62, darkWood, -.1, .06, wall + .33)
   k.box(1.88, .16, .58, 0xa39c8b, -.1, .25, wall + .33, { bevel: .06 })
-  k.box(1.2, .11, .64, teal, .26, .34, wall + .335, { bevel: .05, rz: .015 })
+  k.box(1.2, .11, .64, teal, .26, .34, wall + .335, { bevel: .05, rz: .015, look: looks.fabric })
   k.box(.3, .07, .66, 0x567f7e, -.3, .4, wall + .34, { bevel: .03, ry: .08 })
   k.box(.36, .12, .44, 0xb0a996, -.83, .39, wall + .33, { bevel: .05, ry: random.range(-.2, .2) })
   k.box(.09, .72, .66, darkWood, -1.1, 0, wall + .33)
