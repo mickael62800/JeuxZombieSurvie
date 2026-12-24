@@ -30,13 +30,15 @@ const finish = {
 
 /** Du plus beau au plus léger. `shadows` : une mise à jour des ombres toutes les n images. */
 const qualities = [
-  { ratio: 2, samples: 4, shadows: 1, shadowSize: 4096, bloom: true },
+  { ratio: 2, samples: 4, shadows: 2, shadowSize: 4096, bloom: true },
   { ratio: 1.25, samples: 4, shadows: 2, shadowSize: 2048, bloom: true },
   { ratio: 1, samples: 2, shadows: 3, shadowSize: 2048, bloom: true },
   { ratio: .8, samples: 0, shadows: 4, shadowSize: 1024, bloom: true },
   { ratio: .62, samples: 0, shadows: 6, shadowSize: 1024, bloom: false },
 ]
 const slowFrameMs = 22
+/** Au-delà, l’image est si lente qu’on descend de deux crans d’un coup. */
+const crawlingFrameMs = 60
 const patienceMs = 1500
 const settlingMs = 2500
 const memory = 'zone04.qualite'
@@ -63,6 +65,7 @@ export function createRendering(renderer: T.WebGLRenderer, scene: T.Scene, camer
   let settled = 0
   let average = 16
   let frame = 0
+  let drawnAt = 0
 
   function apply() {
     const quality = qualities[level]
@@ -93,11 +96,15 @@ export function createRendering(renderer: T.WebGLRenderer, scene: T.Scene, camer
     },
     render(delta: number, time: number) {
       // Sous 45 images par seconde pendant une seconde et demie, l’image passe au cran plus léger.
-      settled += delta
-      average += (delta - average) * .06
-      slow = settled > settlingMs && average > slowFrameMs && document.visibilityState === 'visible' ? slow + delta : 0
+      // Durée réelle : celle des animations est plafonnée et cacherait une machine très lente.
+      const now = performance.now()
+      const spent = drawnAt ? Math.min(1000, now - drawnAt) : delta
+      drawnAt = now
+      settled += spent
+      average += (spent - average) * (1 - Math.exp(-spent / 270))
+      slow = settled > settlingMs && average > slowFrameMs && document.visibilityState === 'visible' ? slow + spent : 0
       if (slow > patienceMs && level < qualities.length - 1) {
-        level++
+        level = Math.min(qualities.length - 1, level + (average > crawlingFrameMs ? 2 : 1))
         slow = settled = 0
         average = 16
         apply()

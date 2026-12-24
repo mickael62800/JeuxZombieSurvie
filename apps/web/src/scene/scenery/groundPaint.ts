@@ -1,8 +1,9 @@
 import { boardCenter, buildingAt, district, isAvenue, isMainStreet, isRoad, portalDefinitions } from '../../board/arcades'
 import type { BoardTile } from '../../board/types'
 import type { Noise } from './noise'
-import { context, createCanvas, createPatterns, reliefInk, type PatternName } from './patterns'
+import { context, createCanvas, createPatterns, paintScale, reliefInk, type PatternName } from './patterns'
 import { createRandom } from './random'
+import type { SurfaceSheet } from './surfaces'
 
 /** Cases d’abords peintes autour du plateau. */
 export const margin = 3
@@ -75,24 +76,29 @@ export const puddles = [[-2.2, 2.24, .3], [-4.35, 1.8, .22], [3.8, -1.3, .32], [
 type Ink = (color: string, height: number, rough: number, alpha?: number) => string
 type Layer = CanvasRenderingContext2D
 
-/** Peint en une fois tout le sol, abords compris : une image de couleurs et une image de relief. */
-export function paintGround(tiles: BoardTile[], noise: Noise, footprints: Footprint[], scorches: { x: number; z: number; size: number }[]) {
+/** Peint en une fois tout le sol, abords compris : couleurs, relief, et numéro de la matière de chaque point. */
+export function paintGround(tiles: BoardTile[], noise: Noise, sheet: SurfaceSheet, footprints: Footprint[], scorches: { x: number; z: number; size: number }[]) {
   const random = createRandom('sol')
-  const scale = 128
+  const scale = paintScale
   const color = createCanvas(painted.width * scale, painted.depth * scale)
   const relief = createCanvas(painted.width * scale / 2, painted.depth * scale / 2)
+  const kinds = createCanvas(relief.width, relief.height)
   const paint = context(color)
   const bumps = context(relief)
+  const kind = context(kinds)
   const frame = (target: Layer, size: number) => target.setTransform(size, 0, 0, size, -painted.x * size, -painted.z * size)
   frame(paint, scale)
   frame(bumps, scale / 2)
+  frame(kind, scale / 2)
 
-  const motifs = createPatterns(noise)
+  const motifs = createPatterns(sheet)
   const fills = new Map<PatternName, [CanvasPattern, CanvasPattern]>()
-  for (const [name, pair] of Object.entries(motifs)) {
-    const matrix = new DOMMatrix().scale(1 / scale)
-    const fill = [paint.createPattern(pair.color, 'repeat')!, bumps.createPattern(pair.relief, 'repeat')!] as [CanvasPattern, CanvasPattern]
-    fill.forEach(pattern => pattern.setTransform(matrix))
+  for (const [name, motif] of Object.entries(motifs)) {
+    const fill = [motif.color, motif.relief].map(image => {
+      const pattern = paint.createPattern(image, 'repeat')!
+      pattern.setTransform(new DOMMatrix().scale(motif.cells / image.width))
+      return pattern
+    }) as [CanvasPattern, CanvasPattern]
     fills.set(name as PatternName, fill)
   }
 
@@ -114,6 +120,8 @@ export function paintGround(tiles: BoardTile[], noise: Noise, footprints: Footpr
     bumps.fillStyle = bump
     paint.fillRect(x - width / 2, z - depth / 2, width, depth)
     bumps.fillRect(x - width / 2, z - depth / 2, width, depth)
+    kind.fillStyle = `rgb(${motifs[name].layer},0,0)`
+    kind.fillRect(x - width / 2, z - depth / 2, width, depth)
   }
 
   /** Contour irrégulier fermé, en points d’image : à l’échelle des cases, ses courbes sortiraient crénelées. */
@@ -174,6 +182,8 @@ export function paintGround(tiles: BoardTile[], noise: Noise, footprints: Footpr
     target.fillStyle = fills.get('grass')![target === paint ? 0 : 1]
     target.fill(meadow)
   })
+  kind.fillStyle = `rgb(${motifs.grass.layer},0,0)`
+  kind.fill(meadow)
   // La terre affleure là où le bruit creuse la pelouse.
   const cover = createCanvas(noise.size, noise.size)
   const coverPaint = context(cover)
@@ -184,7 +194,9 @@ export function paintGround(tiles: BoardTile[], noise: Noise, footprints: Footpr
   const barePaint = context(bare)
   barePaint.drawImage(cover, 0, 0, bare.width, bare.width)
   barePaint.globalCompositeOperation = 'source-in'
-  barePaint.fillStyle = barePaint.createPattern(motifs.dirt.color, 'repeat')!
+  const soil = barePaint.createPattern(motifs.dirt.color, 'repeat')!
+  soil.setTransform(new DOMMatrix().scale(.5))
+  barePaint.fillStyle = soil
   barePaint.fillRect(0, 0, bare.width, bare.height)
   paint.save()
   paint.clip(meadow)
@@ -527,5 +539,5 @@ export function paintGround(tiles: BoardTile[], noise: Noise, footprints: Footpr
   paint.drawImage(contact, painted.x, painted.z, painted.width, painted.depth)
   paint.globalCompositeOperation = 'source-over'
 
-  return { color, relief, strips }
+  return { color, relief, kinds, strips }
 }

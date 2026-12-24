@@ -219,6 +219,26 @@ local function retreat(state, board, enemy)
   return best
 end
 
+--- Vrai si la prochaine action du robot est un coup porté à un survivant de sa case.
+function robots.strikes(state, board, enemy)
+  if enemy.blind or enemy.struck or enemy.disarmed then return false end
+  local target = choose(state, enemy.kind, robots.visible(state, board, enemy.cell))
+  return target ~= nil and target.range == 0
+end
+
+--- Distance à vol d’oiseau jusqu’au survivant debout le plus proche.
+function robots.nearest_survivor(state, board, cell)
+  local x, z = center(board, cell)
+  local best = math.huge
+  for _, player in ipairs(state.players) do
+    if player.hp > 0 then
+      local player_x, player_z = center(board, player.cell)
+      best = math.min(best, (player_x - x) ^ 2 + (player_z - z) ^ 2)
+    end
+  end
+  return math.sqrt(best)
+end
+
 --- Joue une action d’un robot : `enemyMoved` vaut vrai (déplacé), faux (immobile) ou rien (combat).
 function robots.act(state, board, enemy, landmarks, random)
   state.enemyMoved, state.enemyIntent = false, nil

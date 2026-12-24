@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { boardCenter, district } from '../../board/arcades'
+import { layerOf, surfaceShader } from './surfaces'
 
 export const maxFigures = 32
 /** Couleur du vide autour du plateau, vers laquelle les abords se fondent. */
@@ -8,12 +9,13 @@ export const surroundColor = 0x111b20
 const { cellScale, columns, rows } = district
 
 /** Valeurs partagées par toutes les matières du décor. */
-export function createSharedUniforms(noise: T.Texture) {
+export function createSharedUniforms(noise: T.Texture, surfaceMap: T.DataArrayTexture) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   return {
     time: { value: 0 },
     restless: { value: calm ? 0 : 1 },
     noiseMap: { value: noise },
+    surfaceMap: { value: surfaceMap },
     surround: { value: new T.Color(surroundColor) },
     boardMiddle: { value: new T.Vector2(boardCenter.x, boardCenter.z).multiplyScalar(cellScale) },
     boardHalf: { value: new T.Vector2(columns, rows).multiplyScalar(cellScale / 2) },
@@ -52,6 +54,10 @@ vec3 fadeOutskirts(vec3 color, vec2 place) {
 }
 `
 
+/** Numéros des matières lues par le décor. */
+const layers = Object.entries({ BRICK: 'brick', PLASTER: 'plaster', CONCRETE: 'concrete', WOOD: 'wood', METAL: 'metal', FOLIAGE: 'foliage' } as const)
+  .map(([name, surface]) => `#define ${name} ${layerOf(surface)}\n`).join('')
+
 const vertexHead = /* glsl */`
 attribute vec4 look;
 varying vec4 vLook;
@@ -75,13 +81,18 @@ vPlace = (modelMatrix * vec4(transformed, 1.)).xyz;
 vFacing = mat3(modelMatrix) * objectNormal;
 `
 
-const fragmentHead = commonShader + /* glsl */`
+const fragmentHead = layers + commonShader + surfaceShader + /* glsl */`
 varying vec4 vLook;
 varying vec3 vPlace;
 varying vec3 vFacing;
 vec2 facePlace(float density) {
   vec3 side = abs(vFacing);
   return density * (side.y > .6 ? vPlace.xz : side.x > side.z ? vPlace.zy : vPlace.xy);
+}
+// Même repère, image à l’endroit : le haut de la texture vers le haut du mur.
+vec2 uprightPlace(float size) {
+  vec2 place = facePlace(1. / size);
+  return abs(vFacing.y) > .6 ? place : vec2(place.x, -place.y);
 }
 `
 
@@ -90,7 +101,17 @@ const wearBody = /* glsl */`
 #include <color_fragment>
 vec4 wear = texture2D(noiseMap, facePlace(.21));
 float speck = texture2D(noiseMap, facePlace(.9)).g;
-diffuseColor.rgb *= .74 + .34 * wear.r + .2 * speck;
+diffuseColor.rgb *= .8 + .3 * wear.r + .1 * speck;
+// \`look.w\` nomme la matière d’une pièce sans lumière propre : fil du bois selon x, y ou z, tôle, peinture.
+int stuff = vLook.z > .002 ? 0 : int(vLook.w * 255. + .5);
+vec3 detail = vec3(1.);
+if (stuff >= 1 && stuff <= 3) {
+  vec3 side = abs(vFacing);
+  vec2 fibre = stuff == 1 ? (side.y > side.z ? vPlace.zx : vPlace.yx) : stuff == 2 ? (side.x > side.z ? vPlace.zy : vPlace.xy) : (side.y > side.x ? vPlace.xz : vPlace.yz);
+  detail = mix(vec3(1.), grainOf(WOOD, fibre / 1.25), .9);
+} else if (stuff == 4) detail = mix(vec3(1.), grainOf(METAL, uprightPlace(1.5)), .85);
+else if (stuff == 5) detail = mix(vec3(1.), grainOf(PLASTER, uprightPlace(1.9)), .32);
+diffuseColor.rgb *= detail;
 float above = smoothstep(.55, .95, vFacing.y);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .215, .175), above * smoothstep(.5, .85, wear.r) * .38 * (1. - vLook.z));
 diffuseColor.rgb *= mix(vec3(.5, .47, .46), vec3(1.), smoothstep(.06, .62, vPlace.y));
@@ -102,23 +123,22 @@ const wallBody = /* glsl */`
 vec4 wear = texture2D(noiseMap, facePlace(.13));
 vec4 speck = texture2D(noiseMap, facePlace(.8));
 float above = smoothstep(.55, .95, vFacing.y);
-vec2 brick = facePlace(1.) / vec2(.27, .095);
-brick.x += .5 * mod(floor(brick.y), 2.);
-vec2 cell = floor(brick);
-vec2 inside = abs(fract(brick) - .5);
-float mortar = max(smoothstep(.43, .48, inside.x), smoothstep(.36, .45, inside.y));
-float variety = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-vec3 bricks = mix(vec3(.19, .075, .05), vec3(.34, .15, .095), variety) * (.75 + .5 * speck.g);
-bricks = mix(bricks, vec3(.3, .275, .24), mortar * .8);
+vec3 bricks = surfaceAt(BRICK, uprightPlace(1.7)) * (.62 + .3 * speck.g);
+bricks = mix(vec3(dot(bricks, vec3(.33))), bricks, .82);
+vec3 coat = grainOf(PLASTER, uprightPlace(2.7));
 float broken = wear.r + (speck.g - .5) * .16 + (.5 - smoothstep(.0, 1.1, vPlace.y)) * .22;
 float edge = 1. - vLook.z;
 float bare = smoothstep(edge, edge + .015, broken);
 float rim = smoothstep(edge - .05, edge, broken) * (1. - bare);
-vec3 plaster = diffuseColor.rgb * (.72 + .4 * wear.g + .2 * wear.r);
+vec3 plaster = diffuseColor.rgb * (.8 + .3 * wear.r) * mix(vec3(1.), coat, .9);
 plaster *= 1. - .3 * smoothstep(.55, .9, texture2D(noiseMap, vec2(facePlace(.5).x, vPlace.y * .05)).r);
 plaster = mix(plaster, plaster * 1.35, rim * .7);
-vec3 stone = diffuseColor.rgb * (.8 + .4 * speck.g);
-diffuseColor.rgb = vLook.z < .02 ? stone : mix(plaster, bricks, max(bare, above));
+vec3 rough = grainOf(CONCRETE, uprightPlace(2.3));
+vec3 stone = diffuseColor.rgb * (.86 + .24 * speck.g) * mix(vec3(1.), rough, .8);
+float shown = max(bare, above);
+diffuseColor.rgb = vLook.z < .02 ? stone : mix(plaster, bricks, shown);
+// Les briques à nu sont en retrait de l’enduit.
+float height = vLook.z < .02 ? rough.g * .01 : mix(coat.g * .014 + .02, dot(bricks, vec3(.6, .9, .9)) * .045, shown);
 diffuseColor.rgb *= mix(vec3(.42, .4, .4), vec3(1.), smoothstep(.05, .75, vPlace.y));
 `
 
@@ -126,6 +146,7 @@ diffuseColor.rgb *= mix(vec3(.42, .4, .4), vec3(1.), smoothstep(.05, .75, vPlace
 const leafBody = /* glsl */`
 #include <color_fragment>
 diffuseColor.rgb *= .8 + .45 * texture2D(noiseMap, vPlace.xz * .07 + vPlace.y * .05).r;
+diffuseColor.rgb *= mix(vec3(1.), grainOf(FOLIAGE, uprightPlace(1.1)), .55);
 if (vPlace.y > .9) {
   float hidden = 0.;
   for (int index = 0; index < ${maxFigures}; index++) {
@@ -160,6 +181,8 @@ export function createSceneryMaterial(kind: Kind, shared: SharedUniforms) {
         ? 'totalEmissiveRadiance += vColor.rgb * vLook.z * 7. * flicker(vLook.w);'
         : kind === 'leaf' ? 'totalEmissiveRadiance += diffuseColor.rgb * .05;' : '')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = fadeOutskirts(gl_FragColor.rgb, vPlace.xz);')
+    if (kind !== 'leaf') shader.fragmentShader = shader.fragmentShader
+      .replace('#include <normal_fragment_maps>', `normal = embossed(normal, -vViewPosition, ${kind === 'wall' ? 'height' : 'detail.g * .008'});`)
     // Les feuilles gardent leur normale peinte sur leurs deux faces.
     if (sway) shader.fragmentShader = shader.fragmentShader
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')

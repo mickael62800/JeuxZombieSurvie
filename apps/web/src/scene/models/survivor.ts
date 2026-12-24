@@ -38,6 +38,7 @@ export function createSurvivor(piece: T.Group, body: T.Object3D[], file: string,
   let heading = piece.rotation.y
   let speed = 0
   let covered = false
+  let near = true
   let armed = true
   let downFor = 0
   let disposed = false
@@ -90,7 +91,7 @@ export function createSurvivor(piece: T.Group, body: T.Object3D[], file: string,
       part.removeFromParent()
       if (part instanceof T.Mesh) part.geometry.dispose()
     }
-    piece.add(model)
+    if (near) piece.add(model)
     play('repos')
   }).catch(cause => console.error(`Modèle « ${file} » indisponible.`, cause))
 
@@ -110,6 +111,14 @@ export function createSurvivor(piece: T.Group, body: T.Object3D[], file: string,
       if (weapon) weapon.visible = value
     },
     setCovered(value: boolean) { covered = value },
+    /** Hors du champ, le personnage quitte la scène : ni squelette à calculer, ni ombre à dessiner. */
+    setNear(value: boolean) {
+      if (near === value) return
+      near = value
+      if (!model || !mixer) return
+      if (near) piece.add(model)
+      else model.removeFromParent()
+    },
     /** Le corps reste visible le temps de la chute, puis disparaît comme les autres pions. */
     isFalling: () => gesture === 'mort' ? downFor < downMs : pending.some(entry => entry.gesture === 'mort'),
     revive() {
@@ -138,7 +147,8 @@ export function createSurvivor(piece: T.Group, body: T.Object3D[], file: string,
       if (gesture === 'mort') downFor += delta
       const gap = Math.atan2(Math.sin(heading - piece.rotation.y), Math.cos(heading - piece.rotation.y))
       piece.rotation.y += gap * (1 - Math.exp(-delta / turnMs))
-      mixer?.update(delta / 1000)
+      // Un geste en cours va à son terme, sinon la suite resterait bloquée.
+      if (near || gesture) mixer?.update(delta / 1000)
     },
     dispose() {
       disposed = true

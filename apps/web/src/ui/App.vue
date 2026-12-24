@@ -31,8 +31,11 @@ const loadBoard = () => import('./organisms/BoardViewport.vue')
 const BoardViewport = defineAsyncComponent(loadBoard)
 async function preload() {
   await loadBoard()
-  const { preloadModels } = await import('../scene/models/survivor')
+  const [{ preloadModels }, { prepareSurfaces }] = await Promise.all([import('../scene/models/survivor'), import('../scene/scenery/surfaces')])
+  if (!ready.value) prepareSurfaces()
   preloadModels(['tireuse', 'medecin', 'combattant', 'rodeur', 'rapide', 'titan'])
+  const { diceTable } = await import('../scene/dice')
+  diceTable().warm()
 }
 const viewport = ref<InstanceType<Awaited<ReturnType<typeof loadBoard>>['default']>>()
 const ready = ref(false)
@@ -81,7 +84,7 @@ const displayedActiveEnemy = computed(() => {
   const active = state.value?.activeEnemy
   return active && active <= displayedEnemies.value.length ? active : undefined
 })
-const arrivalPreviewMs = 3000
+const arrivalPreviewMs = 2000
 const arrivalFocus = computed(() => {
   const game = state.value
   const appearance = game?.appearance
@@ -108,7 +111,8 @@ watch(state, (current, previous) => {
 })
 watch(combatDice, (roll, _, onCleanup) => {
   if (!roll) return
-  const timer = window.setTimeout(() => { combatDice.value = undefined }, 1250)
+  // Filet : la fenêtre se ferme d’elle-même, sauf si l’onglet a été mis en veille.
+  const timer = window.setTimeout(() => { combatDice.value = undefined }, 4000)
   onCleanup(() => window.clearTimeout(timer))
 })
 const crossing = ref<MoveOption>()
@@ -300,13 +304,7 @@ watch([boardCovered, ready], ([covered, sceneReady]) => {
   if (sceneReady) viewport.value?.setCovered(covered)
 })
 
-const cameraEnemy = computed(() => {
-  const active = displayedActiveEnemy.value
-  if (!active || combatDice.value || displayedEnemies.value[active - 1].remaining > 0) return active
-  const next = displayedEnemies.value.findIndex((enemy, index) => index >= active && enemy.hp > 0 && enemy.remaining > 0)
-  return next < 0 ? active : next + 1
-})
-watch([state, ready, displayedEnemies, cameraEnemy, arrivalFocus], ([snapshot, sceneReady, enemies, activeEnemy, focusCell]) => {
+watch([state, ready, displayedEnemies, displayedActiveEnemy, arrivalFocus], ([snapshot, sceneReady, enemies, activeEnemy, focusCell]) => {
   if (snapshot && sceneReady) viewport.value?.setState({ ...snapshot, enemies, activeEnemy }, focusCell)
 })
 watch([state, ready, targeting, aiming], ([snapshot, sceneReady, attacking, special]) => {
@@ -444,7 +442,7 @@ const legend = computed(() => [
         <template v-if="state" #enemies>
           <EnemyStatus
             :enemies="displayedEnemies" :sheets="state.robots" :running="enemyPhase" :active="displayedActiveEnemy"
-            :seconds="seconds" :intro="state.enemyIntro" :last-moved="state.enemyMoved" :intent="state.enemyIntent"
+            :seconds="seconds" :intro="state.enemyIntro" :movers="state.enemyMovers" :intent="state.enemyIntent"
           />
         </template>
       </TurnFooter>
@@ -463,7 +461,7 @@ const legend = computed(() => [
     :class-name="activeSurvivor ? state?.classes[activeSurvivor.classId].name : undefined" :busy="busy" :message="errorMessage"
     @choose="act('choose-skill', $event)" @defer="deferredSkill = pendingSkill.key" />
   <EndDialog v-if="ended && state" :game="state" :busy="busy" @restart="act('new-game')" @close="endSeen = true" />
-  <CombatDiceDialog v-if="combatDice && !reveal" :key="combatDice.sequence" :roll="combatDice" />
+  <CombatDiceDialog v-if="combatDice && !reveal" :key="combatDice.sequence" :roll="combatDice" @done="combatDice = undefined" />
   <MoveDialog
     v-if="crossing" :move="crossing" :actions="state?.actions ?? 0" :busy="busy" :roll="movementRoll"
     @cancel="closeCrossing" @confirm="confirmCrossing"

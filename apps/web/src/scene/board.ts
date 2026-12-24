@@ -11,11 +11,12 @@ import { createTileTargets } from './ground'
 import { createLighting } from './lighting'
 import { createRendering } from './rendering'
 import { createScenery } from './scenery'
+import type { SurfaceSheet } from './scenery/surfaces'
 import { createTactics } from './tactics'
 import { createFigurine } from './models/figurine'
 import { createSurvivor } from './models/survivor'
 
-export function createBoard(host: HTMLElement, onSelect: (cell: Cell) => void, onDoor: (door: Door) => void) {
+export function createBoard(host: HTMLElement, sheet: SurfaceSheet, onSelect: (cell: Cell) => void, onDoor: (door: Door) => void) {
   const renderer = new T.WebGLRenderer({ powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   renderer.shadowMap.enabled = true
@@ -48,7 +49,7 @@ export function createBoard(host: HTMLElement, onSelect: (cell: Cell) => void, o
   const tiles = buildTiles()
   const tileById = new Map(tiles.map(tile => [tile.cell.id, tile]))
   const tileByMesh = createTileTargets(board, tiles)
-  const scenery = createScenery(scene, tiles)
+  const scenery = createScenery(scene, tiles, sheet)
   const { doors } = scenery
   const tactics = createTactics(factory, board, tileById)
   const doorByMesh = new Map<T.Object3D, Door>(doors.map(({ panel, door }) => [panel, door]))
@@ -83,6 +84,8 @@ export function createBoard(host: HTMLElement, onSelect: (cell: Cell) => void, o
   /** Cadrages, du plus large au plus serré. */
   const zooms = { far: 1.25, arrival: 2.1, close: 2.7 }
   let desiredZoom = 1
+  /** Rayon du sol visible autour du point visé, marge comprise. */
+  let viewSpan = Infinity
   let hunted: number | undefined
   const framed: T.Vector3[] = []
   let focusIndex: number | undefined
@@ -132,7 +135,8 @@ export function createBoard(host: HTMLElement, onSelect: (cell: Cell) => void, o
     }
     controls.update()
     const slope = Math.max(.35, Math.sin(Math.PI / 2 - controls.getPolarAngle()))
-    lighting.follow(controls.target, Math.hypot(camera.right, camera.top / slope) / camera.zoom + 3)
+    viewSpan = Math.hypot(camera.right, camera.top / slope) / camera.zoom + 3
+    lighting.follow(controls.target, viewSpan)
   }
 
   const noiseMarkers = new Map<string, T.Mesh[]>()
@@ -262,7 +266,10 @@ export function createBoard(host: HTMLElement, onSelect: (cell: Cell) => void, o
   resize()
   let lastFrame: number | undefined
   let compiled = false
-  const prepared = rendering.prepare().catch(() => undefined).then(() => { compiled = true })
+  // Le message d’attente reste affiché jusqu’à la première image, la plus longue à dessiner.
+  let firstImage: (() => void) | undefined
+  const prepared = new Promise<void>(resolve => { firstImage = resolve })
+  void rendering.prepare().catch(() => undefined).then(() => { compiled = true })
   const figures: T.Vector3[] = []
   renderer.setAnimationLoop(time => {
     const delta = lastFrame === undefined ? 16.7 : Math.min(50, time - lastFrame)
@@ -283,12 +290,21 @@ export function createBoard(host: HTMLElement, onSelect: (cell: Cell) => void, o
       if (previous && previous.enemies[index - previous.players.length]?.hp <= 0) piece.visible = robot.isFalling()
     }
     updateCamera(delta)
+    for (const [index, { piece }] of pieces.entries()) {
+      const { x, z } = piece.position
+      const near = piece.visible && Math.hypot(x * cellScale - controls.target.x, z * cellScale - controls.target.z) < viewSpan
+      const figure = index < survivors.length ? survivors[index] : robots.get(index)
+      figure?.setNear(near)
+    }
     const visible = pieces.filter(({ piece }) => piece.visible)
     visible.forEach(({ piece: { position } }, index) => figures[index] = (figures[index] ?? new T.Vector3()).set(position.x * cellScale, 1.1, position.z * cellScale))
     figures.length = visible.length
     tactics.update(delta)
     scenery.update(delta, camera, controls.target, figures)
-    if (compiled) rendering.render(delta, time / 1000)
+    if (!compiled) return
+    rendering.render(delta, time / 1000)
+    firstImage?.()
+    firstImage = undefined
   })
 
   function centerOf(cell: string) {
@@ -343,7 +359,7 @@ export function createBoard(host: HTMLElement, onSelect: (cell: Cell) => void, o
   }
 
   return {
-    /** Tenue quand la première image peut être dessinée. */
+    /** Tenue quand la première image est dessinée. */
     prepared,
     setAttackZones,
     setCovered: (value: boolean) => [...survivors, ...robots.values()].forEach(figure => figure.setCovered(value)),

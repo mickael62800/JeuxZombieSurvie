@@ -12,6 +12,17 @@ export const looks = {
   rubber: [.95, 0, 0, 0],
 } satisfies Record<string, Look>
 
+/** Teintes de bois du décor : ces pièces reçoivent veines et nœuds. */
+const woods = new Set([0x6e4f35, 0x4d3828, 0x6e4a30, 0x6b4a32, 0x352a24, 0x5c412c, 0x583a28, 0x75523a, 0x6e5a34, 0x5b4635, 0x6d6355])
+
+/** Matière d’une pièce sans lumière propre, lue par le nuanceur : 1 à 3 bois selon son fil, 4 tôle, 5 peinture. */
+function stuffOf(tint: number, [rough, metal, light, phase]: Look, fibre: number) {
+  if (light || phase) return phase
+  if (rough < .2 || rough > .93) return 0
+  if (woods.has(tint)) return (fibre + 1) / 255
+  return (metal > .02 ? 4 : 5) / 255
+}
+
 export const glow = (strength: number, phase = 0): Look => [.6, 0, strength, phase]
 
 export type Pose = {
@@ -126,6 +137,12 @@ export function createAssembly() {
     world.multiplyMatrices(stack[stack.length - 1], matrix)
     normals.getNormalMatrix(world)
     paint.set(tint)
+    // Le fil du bois suit la plus grande longueur de la pièce, une fois posée.
+    geometry.boundingBox ?? geometry.computeBoundingBox()
+    const extent = geometry.boundingBox!.getSize(vector).toArray()
+    const longest = extent.indexOf(Math.max(...extent)) * 4
+    const run = [0, 1, 2].map(axis => Math.abs(world.elements[longest + axis]))
+    const stuff = stuffOf(tint, aspect, run.indexOf(Math.max(...run)))
     for (let step = 0; step < points.count; step++) {
       const at = vertices + step
       vector.fromBufferAttribute(points, step).applyMatrix4(world).toArray(position, at * 3)
@@ -134,7 +151,7 @@ export function createAssembly() {
       normal[at * 4 + 1] = Math.round(vector.y * 127)
       normal[at * 4 + 2] = Math.round(vector.z * 127)
       paint.toArray(color, at * 3)
-      for (let channel = 0; channel < 4; channel++) look[at * 4 + channel] = Math.round(aspect[channel] * 255)
+      for (let channel = 0; channel < 4; channel++) look[at * 4 + channel] = Math.round((channel === 3 ? stuff : aspect[channel]) * 255)
     }
     for (let step = 0; step < count; step++) index[indices + step] = vertices + (order ? order.getX(step) : step)
     vertices += points.count

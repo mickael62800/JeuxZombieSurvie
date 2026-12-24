@@ -5,7 +5,7 @@ import type { EnemyState, GameState, RobotSheet } from '../../../../../packages/
 import { robotStates } from '../progression'
 import CardArt from '../atoms/CardArt.vue'
 
-const props = defineProps<{ enemies: EnemyState[]; sheets: RobotSheet[]; running: boolean; active?: number; seconds: number; intro?: boolean; lastMoved?: boolean; intent?: GameState['enemyIntent'] }>()
+const props = defineProps<{ enemies: EnemyState[]; sheets: RobotSheet[]; running: boolean; active?: number; seconds: number; intro?: boolean; movers?: number; intent?: GameState['enemyIntent'] }>()
 const intents: Record<NonNullable<GameState['enemyIntent']>, string> = {
   sight: 'Survivant en vue', noise: 'Suit le bruit', signal: 'Suit le signal d’un Rôdeur', patrol: 'En ronde',
   retreat: 'Se replie', break: 'Enfonce l’obstacle', blind: 'Capteur touché : il ne voit rien', lame: 'Jambes touchées : il reste sur place', disarmed: 'Arme touchée : il ne frappe pas',
@@ -27,16 +27,16 @@ const groups = computed(() => [1, 2, 3].flatMap(kind => {
       <strong class="zombie-label"><CardArt kind="robots" :id="current.kind" :style="{ borderColor: enemyColor(current.kind) }" />{{ current.name }}</strong>
       <small>{{ current.remaining }}/{{ current.budget }} · {{ current.hp }}/{{ current.maxHp }} PV · Dégâts {{ current.biteDamage }}<template v-for="label in robotStates(current)" :key="label"> · {{ label }}</template></small>
       <small v-if="intent">{{ intents[intent] }}</small>
-      <small v-else-if="lastMoved === false">Reste sur place.</small>
     </div>
-    <ul v-else-if="groups.length" class="enemy-list">
+    <small v-if="running && movers && movers > 1">{{ movers }} robots avancent en même temps ; voici le plus proche de vous.</small>
+    <ul v-if="!(running && current) && groups.length" class="enemy-list">
       <li v-for="{ example, count } in groups" :key="example.kind" :title="sheets[example.kind - 1].description">
         <strong class="zombie-label"><CardArt kind="robots" :id="example.kind" :style="{ borderColor: enemyColor(example.kind) }" />{{ example.name }} × {{ count }}</strong>
         <small>{{ example.budget }} action{{ example.budget > 1 ? 's' : '' }} · {{ example.maxHp }} PV · Dégâts {{ example.biteDamage }}</small>
         <small class="enemy-trait">{{ sheets[example.kind - 1].trait }}</small>
       </li>
     </ul>
-    <small v-else>Aucun robot sur le plateau.</small>
+    <small v-if="!groups.length">Aucun robot sur le plateau.</small>
   </section>
 </template>
 

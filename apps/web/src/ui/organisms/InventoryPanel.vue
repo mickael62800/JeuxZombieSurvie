@@ -66,12 +66,12 @@ function canMount(item: string, hand: typeof hands[number]) {
       <strong>{{ game.combat.attacker }} contre {{ game.combat.target }}</strong>
       <small>Attaque</small>
       <div class="combat-dice" aria-label="Dés d’attaque">
-        <span v-for="(die, index) in game.combat.dice" :key="index">{{ die }}</span>
+        <span v-for="(die, index) in game.combat.dice" :key="index" :class="{ hit: die >= game.combat.threshold }">{{ die }}</span>
       </div>
       <template v-if="game.combat.defense">
         <small>Défense</small>
         <div class="combat-dice" aria-label="Dés de défense">
-          <span v-for="(die, index) in game.combat.defense" :key="index">{{ die }}</span>
+          <span v-for="(die, index) in game.combat.defense" :key="index" :class="{ hit: die >= (game.combat.defenseThreshold ?? 5) }">{{ die }}</span>
         </div>
       </template>
       <small>{{ game.combat.damage }} dégât{{ game.combat.damage === 1 ? '' : 's' }}</small>

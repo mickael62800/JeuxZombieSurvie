@@ -12,20 +12,21 @@ import { createNoise, createNoiseTexture } from './scenery/noise'
 import { createParticles, type Flame } from './scenery/particles'
 import { createSigns } from './scenery/signs'
 import { cell, createStage, type LightSource } from './scenery/stage'
+import type { SurfaceSheet } from './scenery/surfaces'
 
 /** Lampes réelles, prêtées aux sources les plus proches de la vue ; les autres n’ont que leur halo peint. */
 const lampCount = 6
 const flamesPerFire = 7
 /** Côté des morceaux de décor, en unités du monde. */
-const chunkSize = 5 * district.cellScale
+const chunkSize = 8 * district.cellScale
 const fireCapacity = 10
 
 /** Construit le décor et l’anime. Les cases, les règles et les clics restent l’affaire de `board.ts`. */
-export function createScenery(scene: T.Scene, tiles: BoardTile[]) {
+export function createScenery(scene: T.Scene, tiles: BoardTile[], sheet: SurfaceSheet) {
   scene.background = new T.Color(surroundColor)
   const noise = createNoise()
   const noiseTexture = createNoiseTexture(noise)
-  const shared = createSharedUniforms(noiseTexture)
+  const shared = createSharedUniforms(noiseTexture, sheet.texture)
   const tileById = new Map(tiles.map(tile => [tile.cell.id, tile]))
   const stage = createStage()
 
@@ -38,7 +39,7 @@ export function createScenery(scene: T.Scene, tiles: BoardTile[]) {
   const showHold = createHoldBeacon(scene, shared)
   drawArcadesScenery(stage, tiles)
 
-  const ground = createGround(tiles, noise, shared, stage.footprints, stage.scorches)
+  const ground = createGround(tiles, noise, sheet, shared, stage.footprints, stage.scorches)
   scene.add(ground.group)
   const materials = {
     prop: createSceneryMaterial('prop', shared), wall: createSceneryMaterial('wall', shared), leaf: createSceneryMaterial('leaf', shared),
@@ -50,6 +51,7 @@ export function createScenery(scene: T.Scene, tiles: BoardTile[]) {
       const mesh = new T.Mesh(geometry, material)
       mesh.castShadow = casts
       mesh.receiveShadow = true
+      mesh.matrixAutoUpdate = false
       scene.add(mesh)
     }
   }
@@ -180,6 +182,7 @@ export function createScenery(scene: T.Scene, tiles: BoardTile[]) {
       ground.dispose()
       signs.dispose()
       noiseTexture.dispose()
+      sheet.texture.dispose()
       Object.values(materials).forEach(material => material.dispose())
       scene.traverse(object => {
         if (object instanceof T.Mesh && (object.material instanceof T.ShaderMaterial || object.material instanceof T.MeshBasicMaterial)) object.material.dispose()

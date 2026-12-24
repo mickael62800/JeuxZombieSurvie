@@ -7,6 +7,7 @@ import DiceRoll from '../molecules/DiceRoll.vue'
 const props = defineProps<{ move: MoveOption; actions: number; busy: boolean; roll?: MovementRoll }>()
 defineEmits<{ cancel: []; confirm: [] }>()
 const dialog = ref<HTMLDialogElement>()
+const settled = ref(false)
 const title = computed(() => {
   if (props.move.obstacle === 'hedge') return 'Traverser la haie'
   if (props.move.water) return 'Traverser la chaussée inondée'
@@ -21,8 +22,8 @@ onMounted(() => dialog.value?.showModal())
     <h2 id="move-title">{{ title }}</h2>
     <template v-if="roll">
       <div class="dice-zone" aria-live="polite">
-        <DiceRoll :values="[roll.value]" label="Dé d’embuscade" />
-        <strong class="dice-outcome">{{ roll.spawned ? 'Un Rôdeur surgit sur ta case' : 'Aucun robot ne surgit' }}</strong>
+        <DiceRoll :groups="[{ label: 'Dé d’embuscade', values: [roll.value], threshold: 2, tone: 'survivor' }]" @settled="settled = true" />
+        <strong v-if="settled" class="dice-outcome">{{ roll.spawned ? 'Un Rôdeur surgit sur ta case' : 'Aucun robot ne surgit' }}</strong>
       </div>
       <div class="door-buttons"><BoardButton @click="$emit('cancel')">Fermer</BoardButton></div>
     </template>

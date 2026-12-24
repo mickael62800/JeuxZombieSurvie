@@ -35,7 +35,7 @@ export type EnemyState = { kind: 1 | 2 | 3; name: string; cell: string; budget: 
 export type RobotSheet = { name: string; hp: number; actions: number; hit: number; biteDamage: number; trait: string; description: string }
 /** Attaques comptées cette manche, parade en cours et parade annoncée pour la suivante. */
 export type NetworkState = { ranged: number; melee: number; active?: 'ranged' | 'melee'; next?: 'ranged' | 'melee' }
-export type CombatRoll = { sequence?: number; attacker: string; target: string; dice: number[]; defense?: number[]; damage: number; ranged?: boolean; eliminated?: number; hits?: number; armour?: number; aim?: Aim; victims?: { player: number; damage: number }[]; friendlyFire?: { player: number; damage: number } }
+export type CombatRoll = { sequence?: number; attacker: string; target: string; dice: number[]; threshold: number; defense?: number[]; defenseThreshold?: number; damage: number; ranged?: boolean; eliminated?: number; hits?: number; armour?: number; aim?: Aim; victims?: { player: number; damage: number }[]; friendlyFire?: { player: number; damage: number } }
 
 export type ThreatState = { milestone: 0 | 5 | 10 | 15; multiplier: 0.5 | 1 | 2 | 3 }
 
@@ -114,6 +114,8 @@ export type GameState = {
   enemyDueAt?: number
   enemyIntro?: boolean
   enemyMoved?: boolean
+  /** Robots qui viennent d’avancer ensemble. */
+  enemyMovers?: number
   enemyIntent?: 'sight' | 'noise' | 'signal' | 'patrol' | 'retreat' | 'break' | 'blind' | 'lame' | 'disarmed'
 }
 

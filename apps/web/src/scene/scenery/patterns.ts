@@ -1,13 +1,12 @@
-import { createRandom } from './random'
-import type { Noise } from './noise'
+import { layerOf, surfaces, surfaceSize, type SurfaceName, type SurfaceSheet } from './surfaces'
 
-type Rgb = readonly [number, number, number]
-type Pair = { color: HTMLCanvasElement; relief: HTMLCanvasElement }
+/** `cells` : largeur couverte par le motif, en cases. */
+type Pattern = { color: HTMLCanvasElement; relief: HTMLCanvasElement; cells: number; layer: number }
 
 export type PatternName = 'asphalt' | 'oldAsphalt' | 'pavement' | 'grass' | 'dirt' | 'parquet' | 'tiles' | 'checker' | 'tomettes' | 'concrete' | 'cobbles'
 
-/** 128 points par case : un motif de 512 points couvre 4 × 4 cases. */
-export const patternSize = 512
+/** Points par case du sol peint ; son relief en compte moitié moins. */
+export const paintScale = 128
 
 export function createCanvas(width: number, height: number) {
   const canvas = document.createElement('canvas')
@@ -17,140 +16,72 @@ export function createCanvas(width: number, height: number) {
 }
 
 export const context = (canvas: HTMLCanvasElement) => canvas.getContext('2d', { willReadFrequently: false })!
-const css = ([red, green, blue]: Rgb, light = 1) => `rgb(${red * light | 0},${green * light | 0},${blue * light | 0})`
 /** Relief : rouge = hauteur, vert = rugosité. */
 export const reliefInk = (height: number, rough: number, alpha = 1) => `rgba(${height * 255 | 0},${rough * 255 | 0},0,${alpha})`
 
-/** Fond granuleux : mélange de deux teintes selon les grandes taches, puis grains clairs et sombres. */
-function grain(noise: Noise, low: Rgb, high: Rgb, contrast: number, rough: number, depth: number, seed: string): Pair {
-  const random = createRandom(seed)
-  const color = createCanvas(patternSize, patternSize)
-  const relief = createCanvas(patternSize, patternSize)
-  const paint = context(color).createImageData(patternSize, patternSize)
-  const bumps = context(relief).createImageData(patternSize, patternSize)
-  for (let y = 0; y < patternSize; y++) {
-    for (let x = 0; x < patternSize; x++) {
-      const broad = noise.broad[(y >> 1) * noise.size + (x >> 1)]
-      const fine = noise.fine[(y & 255) * noise.size + (x & 255)]
-      const speck = random()
-      const mix = Math.min(1, Math.max(0, (broad - .5) * 1.8 + .5))
-      const light = 1 + (fine - .5) * contrast + (speck > .965 ? contrast * .55 : speck < .05 ? -contrast * .6 : 0)
-      const at = (y * patternSize + x) * 4
-      for (let channel = 0; channel < 3; channel++) paint.data[at + channel] = (low[channel] + (high[channel] - low[channel]) * mix) * light
-      paint.data[at + 3] = 255
-      bumps.data[at] = 128 + ((fine - .5) * 1.2 + (speck - .5) * .5) * depth * 255
-      bumps.data[at + 1] = Math.min(255, (rough + (fine - .5) * .12) * 255)
-      bumps.data[at + 3] = 255
-    }
-  }
-  context(color).putImageData(paint, 0, 0)
-  context(relief).putImageData(bumps, 0, 0)
-  return { color, relief }
+type Recipe = { surface: SurfaceName; /** Voile de couleur posé en produit. */ tint?: string; /** Teinte vers laquelle la couleur glisse, et de combien. */ wash?: [string, number]; rough: number; depth: number; /** Carreaux sombres un sur deux. */ checked?: string }
+const recipes: Record<PatternName, Recipe> = {
+  asphalt: { surface: 'asphalt', rough: .84, depth: 1.2 },
+  oldAsphalt: { surface: 'asphalt', tint: '#fff1dd', rough: .88, depth: 1.5 },
+  pavement: { surface: 'pavement', rough: .82, depth: .9 },
+  grass: { surface: 'grass', wash: ['#74804f', .62], rough: .95, depth: .7 },
+  dirt: { surface: 'dirt', tint: '#e9f4f6', rough: .95, depth: .9 },
+  parquet: { surface: 'parquet', tint: '#fff3dc', rough: .52, depth: .6 },
+  tiles: { surface: 'tiles', tint: '#fbf6e6', rough: .3, depth: .6 },
+  checker: { surface: 'tiles', tint: '#ffeccc', checked: '#8d9a86', rough: .3, depth: .6 },
+  tomettes: { surface: 'tiles', tint: '#f0a987', rough: .55, depth: .6 },
+  concrete: { surface: 'concrete', tint: '#ded8cd', rough: .7, depth: .7 },
+  cobbles: { surface: 'cobbles', tint: '#e4d9c6', rough: .72, depth: .9 },
 }
+const tilesAcross = 8
 
-export function createPatterns(noise: Noise): Record<PatternName, Pair> {
-  const random = createRandom('motifs')
-  const jitter = (spread: number) => 1 + (random() - .5) * spread
-
-  /** Dessine un pavage : chaque pièce reçoit sa nuance, les joints restent en creux. */
-  function paving(base: Pair, joint: string, tint: () => string, round: number, gap: number,
-    cells: () => [number, number, number, number][], rough: number) {
-    const paint = context(base.color)
-    const bumps = context(base.relief)
-    const pieces = cells().map(piece => ({ piece, ink: tint(), height: .5 + random() * .08 }))
-    paint.fillStyle = joint
-    paint.globalAlpha = .82
-    paint.fillRect(0, 0, patternSize, patternSize)
-    paint.globalAlpha = 1
-    bumps.fillStyle = reliefInk(.34, .95)
-    bumps.fillRect(0, 0, patternSize, patternSize)
-    for (const { piece: [x, y, w, h], ink, height } of pieces) {
-      paint.fillStyle = ink
-      bumps.fillStyle = reliefInk(height, rough + random() * .1)
-      for (const target of [paint, bumps]) {
-        target.beginPath()
-        target.roundRect(x + gap / 2, y + gap / 2, w - gap, h - gap, round)
-        target.fill()
-      }
-      paint.strokeStyle = 'rgba(255,244,220,.13)'
-      paint.lineWidth = 1.5
-      paint.beginPath()
-      paint.moveTo(x + gap, y + h - gap)
-      paint.lineTo(x + gap, y + gap)
-      paint.lineTo(x + w - gap, y + gap)
-      paint.stroke()
+/** Prépare les motifs du sol à partir de la planche : couleur à l’échelle du plateau, hauteur tirée des nuances. */
+export function createPatterns({ image }: SurfaceSheet): Record<PatternName, Pattern> {
+  function draw({ surface, tint, wash, rough, depth, checked }: Recipe): Pattern {
+    const { cells } = surfaces[surface]
+    const layer = layerOf(surface)
+    const size = cells * paintScale
+    const color = createCanvas(size, size)
+    const paint = context(color)
+    paint.imageSmoothingQuality = 'high'
+    paint.drawImage(image, 0, layer * surfaceSize, surfaceSize, surfaceSize, 0, 0, size, size)
+    if (wash) {
+      paint.globalCompositeOperation = 'color'
+      paint.globalAlpha = wash[1]
+      paint.fillStyle = wash[0]
+      paint.fillRect(0, 0, size, size)
+      paint.globalAlpha = 1
     }
-    // Le grain d’origine revient par-dessus pour casser les aplats.
-    const veil = grain(noise, [92, 92, 92], [164, 164, 164], .34, rough, .1, joint)
-    paint.globalCompositeOperation = 'soft-light'
-    paint.globalAlpha = .75
-    paint.drawImage(veil.color, 0, 0)
-    paint.globalAlpha = 1
-    paint.globalCompositeOperation = 'source-over'
-    return base
-  }
-
-  const blank = (): Pair => ({ color: createCanvas(patternSize, patternSize), relief: createCanvas(patternSize, patternSize) })
-
-  function grid(across: number, down: number, shift = 0) {
-    const w = patternSize / across
-    const h = patternSize / down
-    const pieces: [number, number, number, number][] = []
-    for (let row = 0; row < down; row++) for (let column = -1; column < across; column++) {
-      pieces.push([column * w + (row % 2) * shift * w, row * h, w, h])
+    paint.globalCompositeOperation = 'multiply'
+    if (tint) {
+      paint.fillStyle = tint
+      paint.fillRect(0, 0, size, size)
     }
-    return pieces
-  }
-
-  function planks() {
-    const pieces: [number, number, number, number][] = []
-    const depth = patternSize / 32
-    for (let row = 0; row < 32; row++) {
-      let x = -random() * 150
-      while (x < patternSize) {
-        const width = 110 + random() * 90
-        pieces.push([x, row * depth, width, depth])
-        x += width
+    if (checked) {
+      paint.fillStyle = checked
+      const side = size / tilesAcross
+      for (let row = 0; row < tilesAcross; row++) for (let column = row % 2; column < tilesAcross; column += 2) {
+        paint.fillRect(column * side, row * side, side, side)
       }
     }
-    return pieces
-  }
 
-  function meadow(base: Pair) {
-    const paint = context(base.color)
-    const bumps = context(base.relief)
-    const inks = ['#6f754d', '#808356', '#5d6542', '#8c8a62', '#545d3d', '#95906b']
-    for (let blade = 0; blade < 9000; blade++) {
-      const x = random() * patternSize
-      const y = random() * patternSize
-      const lean = (random() - .5) * 9
-      const length = 4 + random() * 9
-      paint.strokeStyle = random.pick(inks)
-      paint.globalAlpha = .5
-      bumps.strokeStyle = reliefInk(.45 + random() * .3, .95, .6)
-      for (const target of [paint, bumps]) {
-        target.lineWidth = 1.3
-        target.beginPath()
-        target.moveTo(x, y)
-        target.lineTo(x + lean, y - length)
-        target.stroke()
-      }
+    const relief = createCanvas(size / 2, size / 2)
+    const bumps = relief.getContext('2d', { willReadFrequently: true })!
+    bumps.drawImage(image, 0, layer * surfaceSize, surfaceSize, surfaceSize, 0, 0, size / 2, size / 2)
+    const pixels = bumps.getImageData(0, 0, size / 2, size / 2)
+    const { data } = pixels
+    let sum = 0
+    for (let at = 0; at < data.length; at += 4) sum += data[at + 1]
+    const middle = sum / (data.length / 4)
+    for (let at = 0; at < data.length; at += 4) {
+      const lift = data[at + 1] - middle
+      data[at] = 128 + lift * depth
+      // Les creux gardent la poussière : ils brillent moins.
+      data[at + 1] = rough * 255 - lift * .25
+      data[at + 2] = 0
     }
-    paint.globalAlpha = 1
-    return base
+    bumps.putImageData(pixels, 0, 0)
+    return { color, relief, cells, layer }
   }
-
-  return {
-    asphalt: grain(noise, [100, 99, 97], [122, 119, 113], .4, .84, .22, 'asphalte'),
-    oldAsphalt: grain(noise, [104, 99, 92], [128, 121, 111], .46, .88, .26, 'vieil asphalte'),
-    pavement: paving(blank(), '#4c4841', () => css([140, 131, 117], jitter(.2)), 2, 3, () => grid(12, 12, .5), .82),
-    grass: meadow(grain(noise, [96, 101, 70], [122, 119, 84], .3, .96, .2, 'herbe')),
-    dirt: grain(noise, [108, 97, 78], [136, 122, 98], .42, .95, .3, 'terre'),
-    parquet: paving(blank(), '#3b2a1c', () => css([150, 115, 80], jitter(.3)), 1, 2, planks, .5),
-    tiles: paving(blank(), '#565c58', () => css([140, 149, 142], jitter(.1)), 1, 3, () => grid(20, 20), .28),
-    checker: paving(blank(), '#4b4a45', () => css(random.chance(.5) ? [152, 143, 126] : [98, 114, 111], jitter(.08)), 1, 2, () => grid(16, 16), .3),
-    tomettes: paving(blank(), '#4a372d', () => css([148, 106, 86], jitter(.2)), 5, 3, () => grid(18, 20, .5), .55),
-    concrete: grain(noise, [128, 124, 117], [152, 147, 139], .2, .7, .1, 'béton'),
-    cobbles: paving(blank(), '#514a3e', () => css([142, 130, 111], jitter(.26)), 7, 4, () => grid(22, 24, .5), .7),
-  }
+  return Object.fromEntries(Object.entries(recipes).map(([name, recipe]) => [name, draw(recipe)])) as Record<PatternName, Pattern>
 }

@@ -4,7 +4,7 @@ local missions = {}
 -- `waves` : tirages de renforts par fin de manche (1.5 : un, puis deux, en alternance) ; `hold.waves` : ceux qui s’y ajoutent tant que la position est tenue.
 local catalog = {
   {
-    id = "evacuation", name = "Évacuation des Arcades", difficulty = 1, par = 16, waves = 2,
+    id = "evacuation", name = "Évacuation des Arcades", difficulty = 1, par = 16, waves = 1.75,
     summary = "Une batterie, cinq robots, une sortie.",
     briefing = "Le camion d’évacuation attend au bout de la digue, batterie à plat. Celle de l’atelier municipal fera l’affaire. Dégagez la route, puis montez tous à bord.",
     requiredKills = 5, exit = "X18",
@@ -37,7 +37,7 @@ local catalog = {
     }
   },
   {
-    id = "balise", name = "La Balise", difficulty = 2, par = 18, waves = 2,
+    id = "balise", name = "La Balise", difficulty = 2, par = 18, waves = 2.5,
     summary = "Allumer la balise et tenir la place.",
     briefing = "Un hélicoptère survole la zone, mais il lui faut un repère. Récupérez l’émetteur au dépôt, branchez-le place du Marché et tenez cinq manches. Toutes les machines du quartier vont l’entendre.",
     requiredKills = 0, verb = "Brancher",
@@ -45,7 +45,7 @@ local catalog = {
       { name = "Émetteur radio", building = "Dépôt des Quais", cell = "C10", action = "search" },
       { name = "Balise d’appel", building = "Place du Marché", cell = "L15", steps = 2, requires = 1 }
     },
-    hold = { cell = "L15", name = "Place du Marché", rounds = 5, waves = 5, streets = { "K10", "G14", "G17", "T17" } }
+    hold = { cell = "L15", name = "Place du Marché", rounds = 5, waves = 6, streets = { "K10", "G14", "G17", "T17" } }
   }
 }
 

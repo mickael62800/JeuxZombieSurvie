@@ -4,6 +4,8 @@ import type { BoardTile } from '../board/types'
 import { painted, paintGround, type Footprint, type Strip } from './scenery/groundPaint'
 import { commonShader, type SharedUniforms } from './scenery/materials'
 import type { Noise } from './scenery/noise'
+import { paintScale } from './scenery/patterns'
+import { surfaceShader, surfaceSize, type SurfaceSheet } from './scenery/surfaces'
 
 /** Les anneaux de jeu sont posés entre ces deux hauteurs et la tête des pions. */
 export const groundLevel = .065
@@ -11,16 +13,17 @@ export const kerbLevel = .108
 
 const { cellScale } = district
 
-/** Boîtes de clic, invisibles : le lancer de rayon les teste, le rendu les ignore. */
+/** Boîtes de clic : le lancer de rayon les teste. Hors de la scène, elles ne coûtent rien à chaque image. */
 export function createTileTargets(board: T.Group, tiles: BoardTile[]) {
   const shape = new T.BoxGeometry(1, .13, 1)
   const targets = new Map<T.Object3D, BoardTile>()
+  board.updateMatrixWorld()
   for (const tile of tiles) {
     const target = new T.Mesh(shape)
     target.position.set(tile.x, 0, tile.z)
     target.scale.set(tile.span - .03, 1, tile.span - .03)
-    target.visible = false
-    board.add(target)
+    target.updateMatrix()
+    target.matrixWorld.multiplyMatrices(board.matrixWorld, target.matrix)
     targets.set(target, tile)
   }
   return targets
@@ -59,15 +62,20 @@ function groundShape(strips: Strip[]) {
 }
 
 /** Sol peint d’un seul tenant, trottoirs en relief et eau des chaussées effondrées. */
-export function createGround(tiles: BoardTile[], noise: Noise, shared: SharedUniforms, footprints: Footprint[], scorches: { x: number; z: number; size: number }[]) {
+export function createGround(tiles: BoardTile[], noise: Noise, sheet: SurfaceSheet, shared: SharedUniforms, footprints: Footprint[], scorches: { x: number; z: number; size: number }[]) {
   const group = new T.Group()
-  const { color, relief, strips } = paintGround(tiles, noise, footprints, scorches)
+  const { color, relief, kinds, strips } = paintGround(tiles, noise, sheet, footprints, scorches)
   const map = new T.CanvasTexture(color)
   map.colorSpace = T.SRGBColorSpace
   const bumps = new T.CanvasTexture(relief)
-  for (const texture of [map, bumps]) {
-    texture.anisotropy = 8
+  const kindMap = new T.CanvasTexture(kinds)
+  kindMap.minFilter = kindMap.magFilter = T.NearestFilter
+  kindMap.generateMipmaps = false
+  for (const texture of [map, bumps, kindMap]) {
+    texture.anisotropy = texture === kindMap ? 1 : 8
     texture.flipY = false
+    // Le dessin n’est plus utile une fois copié sur la carte graphique : ses dizaines de mégaoctets sont rendus.
+    texture.onUpdate = () => { (texture.image as HTMLCanvasElement).width = (texture.image as HTMLCanvasElement).height = 1 }
   }
   const origin = new T.Vector2(painted.x, painted.z).multiplyScalar(cellScale)
   const extent = new T.Vector2(painted.width, painted.depth).multiplyScalar(cellScale)
@@ -75,13 +83,14 @@ export function createGround(tiles: BoardTile[], noise: Noise, shared: SharedUni
   const material = new T.MeshStandardMaterial()
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, shared, {
-      paintMap: { value: map }, reliefMap: { value: bumps }, origin: { value: origin }, extent: { value: extent },
+      paintMap: { value: map }, reliefMap: { value: bumps }, kindMap: { value: kindMap }, origin: { value: origin }, extent: { value: extent },
     })
     shader.vertexShader = 'varying vec3 vPlace;\n' + shader.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = (modelMatrix * vec4(transformed, 1.)).xyz;')
-    shader.fragmentShader = commonShader + /* glsl */`
+    shader.fragmentShader = commonShader + surfaceShader + /* glsl */`
       varying vec3 vPlace;
       uniform sampler2D paintMap;
+      uniform sampler2D kindMap;
       uniform sampler2D reliefMap;
       uniform vec2 origin;
       uniform vec2 extent;
@@ -90,6 +99,23 @@ export function createGround(tiles: BoardTile[], noise: Noise, shared: SharedUni
         vec2 spot = (vPlace.xz - origin) / extent;
         vec4 bumpy = texture2D(reliefMap, spot);
         diffuseColor.rgb = texture2D(paintMap, spot).rgb;
+        // De près, la matière d’origine rend au sol peint la finesse que sa taille ne permet pas.
+        int layer = int(texture2D(kindMap, spot).r * 255. + .5);
+        float cells = surfaceCells[layer] * ${district.cellScale.toFixed(2)};
+        vec2 place = vPlace.xz / cells;
+        vec2 slideX = dFdx(vPlace.xz) / cells;
+        vec2 slideY = dFdy(vPlace.xz) / cells;
+        float level = .5 * log2(max(dot(slideX, slideX), dot(slideY, slideY)) * ${(surfaceSize ** 2).toFixed(1)});
+        float coarse = log2(${surfaceSize.toFixed(1)} / (surfaceCells[layer] * ${paintScale.toFixed(1)})) + .4;
+        float nearby = 1. - smoothstep(coarse - .9, coarse + .1, level);
+        float dry = smoothstep(.1, .5, bumpy.g);
+        vec3 detail = vec3(1.);
+        if (nearby > 0.) {
+          vec3 sharp = textureGrad(surfaceMap, vec3(place, float(layer)), slideX, slideY).rgb;
+          vec3 soft = textureLod(surfaceMap, vec3(place, float(layer)), coarse).rgb;
+          detail = mix(vec3(1.), clamp(sharp / max(soft, .02), .35, 2.2), nearby * dry);
+        }
+        diffuseColor.rgb *= detail;
         diffuseColor.rgb *= .84 + .32 * texture2D(noiseMap, vPlace.xz * .73).g;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(bumpy.g, .03, 1.);')
       .replace('#include <normal_fragment_maps>', /* glsl */`
@@ -100,7 +126,8 @@ export function createGround(tiles: BoardTile[], noise: Noise, shared: SharedUni
         float wet = 1. - smoothstep(.04, .3, bumpy.g);
         vec2 ripple = (texture2D(noiseMap, vPlace.xz * .35 + time * .012).rg - .5) * .05 * wet;
         vec3 painted = normalize(vec3(-slope.x * 1.15 + ripple.x, 1., -slope.y * 1.15 + ripple.y));
-        if (dot(normal, (viewMatrix * vec4(0., 1., 0., 0.)).xyz) > .9) normal = normalize((viewMatrix * vec4(painted, 0.)).xyz);`)
+        if (dot(normal, (viewMatrix * vec4(0., 1., 0., 0.)).xyz) > .9) normal = normalize((viewMatrix * vec4(painted, 0.)).xyz);
+        normal = embossed(normal, -vViewPosition, dot(detail, vec3(.33)) * .012);`)
       .replace('#include <emissivemap_fragment>', /* glsl */`
         // Les flaques renvoient le ciel : bandes chaudes à l’ouest, bleu froid ailleurs.
         float shine = pow(1. - smoothstep(.02, .66, bumpy.g), 2.5);
@@ -141,6 +168,7 @@ export function createGround(tiles: BoardTile[], noise: Noise, shared: SharedUni
     dispose() {
       map.dispose()
       bumps.dispose()
+      kindMap.dispose()
       material.dispose()
       water.dispose()
     },

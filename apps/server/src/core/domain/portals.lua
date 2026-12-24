@@ -66,7 +66,8 @@ function portals.finish_appearance(state, now)
   local appearance = state.pendingAppearance
   if not appearance then return end
   state.pendingAppearance = nil
-  appearance.cardDuration = 3000
+  -- Une grosse vague ne bloque pas l’écran : ses cartes se partagent six secondes.
+  appearance.cardDuration = math.max(700, math.min(2400, 6000 // #appearance.cards))
   local delay = 0
   for _, card in ipairs(appearance.cards) do
     if card.mode == "building" or card.mode == "ambush" then delay = 1600 break end

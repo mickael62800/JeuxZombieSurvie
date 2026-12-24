@@ -1,5 +1,6 @@
 local cards = ...
 local combat = {}
+local defense_threshold = 5
 
 -- Tenir sa position aide la Tireuse ; le réseau, lui, protège ses robots contre l’attaque qu’il a étudiée.
 function combat.weapons(player, distance, network)
@@ -91,7 +92,7 @@ function combat.attack(player, enemies, cell, distance, weapon_id, context, rand
     if weapon.id == "skill" then buffs.strike, buffs.sweep = nil, nil end
   end
   return {
-    attacker = weapon.name, target = "Case " .. cell, dice = dice, damage = damage, eliminated = eliminated, ranged = ranged,
+    attacker = weapon.name, target = "Case " .. cell, dice = dice, threshold = hit, damage = damage, eliminated = eliminated, ranged = ranged,
     hits = hits, armour = blocked > 0 and blocked or nil, aim = hits > 0 and context.aim or nil
   }
 end
@@ -103,10 +104,11 @@ end
 --- Un robot frappe chacune de ses victimes ; une meute de Rôdeurs touche plus facilement.
 function combat.enemy_attack(enemy, victims, pack, random)
   local dice, defense, names, wounds, total = {}, {}, {}, {}, 0
-  local hits = throw(dice, 1, enemy.hit - (pack and 1 or 0), random)
+  local threshold = enemy.hit - (pack and 1 or 0)
+  local hits = throw(dice, 1, threshold, random)
   for _, victim in ipairs(victims) do
     local player = victim.player
-    local blocked = throw(defense, combat.defense_dice(player), 5, random)
+    local blocked = throw(defense, combat.defense_dice(player), defense_threshold, random)
     local damage = hits > blocked + (player.buffs.parry or 0) and math.min(player.hp, enemy.biteDamage) or 0
     player.hp = player.hp - damage
     player.buffs.guard, player.buffs.parry = nil, nil
@@ -117,7 +119,7 @@ function combat.enemy_attack(enemy, victims, pack, random)
   end
   return {
     attacker = enemy.name, target = (#names > 1 and "Joueurs " or "Joueur ") .. table.concat(names, " et "),
-    dice = dice, defense = defense, damage = total, victims = wounds
+    dice = dice, threshold = threshold, defense = defense, defenseThreshold = defense_threshold, damage = total, victims = wounds
   }
 end
 

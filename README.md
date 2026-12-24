@@ -30,6 +30,9 @@ Depuis `apps/web`, lance `npm ci` puis `npm run dev`. La commande `npm run build
 - `src/board/arcades.ts` décrit le quartier, les bâtiments, les cases, les rues et la position des figurines. Les données du plan sont indépendantes de Three.js.
 - `src/scene/board.ts` assemble la scène et gère la caméra, la sélection et la libération des ressources.
 - `src/scene/ground.ts` dessine les sols. Les modules de `src/scene/models` dessinent les bâtiments, le décor et les figurines. Ces modules sont les points de remplacement pour les futurs modèles 3D.
+- `src/scene/dice.ts` lance les dés en 3D : une seule table, réutilisée par les combats, les portes et les haies. Un clic pose les dés tout de suite.
+- `src/scene/scenery/surfaces.ts` lit la planche de textures `src/assets/textures/surfaces.webp`. Les images d’origine sont dans `art/textures` ; `planche.py` les assemble.
+- `src/scene/rendering.ts` baisse la qualité d’image tout seul quand la machine peine, et retente un cran au-dessus à la visite suivante.
 - `src/ui` contient la page Vue, son gabarit, la vue 3D, la légende et les commandes.
 
 ## Partie locale
@@ -46,7 +49,7 @@ npm.cmd --prefix apps/web ci
 npm.cmd --prefix apps/web run dev
 ```
 
-Le navigateur transmet la destination et la révision courante à l’API via Vite. Le serveur conserve les parties en mémoire et les identifie avec un cookie de session. Lua applique les trois actions par joueur et valide les déplacements selon les connexions du plateau, dont les entrées des bâtiments. Après le dernier survivant encore debout, les robots jouent côté serveur : 1,5 seconde pour un combat, 0,8 seconde pour un déplacement (0,48 au-delà de six robots), et presque rien pour un robot immobile. Une ronde sans cible se joue en 0,35 seconde. Les fiches des robots sont dans `apps/server/src/core/domain/portals.lua`, leur comportement dans `robots.lua`.
+Le navigateur transmet la destination et la révision courante à l’API via Vite. Le serveur conserve les parties en mémoire et les identifie avec un cookie de session. Lua applique les trois actions par joueur et valide les déplacements selon les connexions du plateau, dont les entrées des bâtiments. Après le dernier survivant encore debout, les robots jouent côté serveur : ils avancent tous en même temps, un pas toutes les 0,9 seconde, puis frappent un par un, toutes les 1,8 seconde. La caméra suit celui qui est le plus près d’un survivant.
 
 Le mode actuel alterne trois joueurs sur le même écran. Une fois la partie gagnée ou perdue, le bouton Nouvelle partie en relance une. Les comptes et le multijoueur réseau restent à implémenter.
 
@@ -109,7 +112,7 @@ L’équipe choisit une mission avant de lancer la partie. Les missions sont dé
 | La Balise | Confirmé | Trouver l’émetteur en C10, brancher la balise en L15 (deux actions), puis y finir cinq manches. |
 | Couper le signal | Expert | Saboter les trois portails, puis rejoindre la sortie. |
 
-Une étape de mission coûte une action, exige une case sans robot et fait un bruit de niveau 2. Elle donne trois niveaux au survivant qui la termine. Un portail saboté n’envoie plus de renforts. Chaque mission fixe le nombre de tirages de renforts en fin de manche (`waves`). Tant que la balise est allumée, cinq tirages s’y ajoutent dans les rues voisines, avec un bruit de niveau 3 sur la place.
+Une étape de mission coûte une action, exige une case sans robot et fait un bruit de niveau 2. Elle donne trois niveaux au survivant qui la termine. Un portail saboté n’envoie plus de renforts. Chaque mission fixe le nombre de tirages de renforts en fin de manche (`waves`). Tant que la balise est allumée, six tirages s’y ajoutent dans les rues voisines, avec un bruit de niveau 3 sur la place.
 
 Quand les objectifs sont remplis, tous les survivants encore debout doivent se trouver sur la sortie, et aucun robot ne doit l’occuper. Des robots peuvent rester ailleurs sur le plateau. L’écran de fin donne une étoile pour la réussite, une si personne n’est tombé et une si l’équipe termine dans le nombre de manches prévu.
 

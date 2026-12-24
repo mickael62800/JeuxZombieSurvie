@@ -1,11 +1,7 @@
 local cards, combat, portals, missions, progression, perception, classes, robots, specials = ...
 local turns = {}
-local action_interval_ms = 1500
-local move_interval_ms = 800
-local crowd_interval_ms = 480
-local patrol_interval_ms = 350
-local idle_interval_ms = 120
-local crowd = 6
+local action_interval_ms = 1800
+local move_interval_ms = 900
 local enemy_intro_ms = 3000
 local paid_commands = { ["open-door"] = true, search = true, attack = true, craft = true, ["throw-item"] = true, ["give-item"] = true, interact = true }
 local special_commands = { mark = true, revive = true, adrenaline = true, shove = true, fury = true, taunt = true, ["close-door"] = true }
@@ -143,16 +139,6 @@ function turns.options(state, board)
   return options
 end
 
--- Un combat garde son temps de lecture ; une horde avance plus vite et un robot immobile passe presque aussitôt.
-local function enemy_interval(state)
-  if state.enemyMoved == nil then return action_interval_ms end
-  if not state.enemyMoved then return idle_interval_ms end
-  if state.enemyIntent == "patrol" then return patrol_interval_ms end
-  local alive = 0
-  for _, enemy in ipairs(state.enemies) do if enemy.hp > 0 then alive = alive + 1 end end
-  return alive > crowd and crowd_interval_ms or move_interval_ms
-end
-
 local function resolve_fires(state)
   for _, fire in ipairs(state.fires) do
     local owner = state.players[fire.player]
@@ -177,7 +163,7 @@ end
 local function lost(state)
   if next_player(state, 0) then return false end
   state.phase = "lost"
-  state.enemyDueAt, state.activeEnemy, state.enemyMoved, state.enemyIntent = nil, nil, nil, nil
+  state.enemyDueAt, state.activeEnemy, state.enemyMoved, state.enemyIntent, state.enemyMovers = nil, nil, nil, nil, nil
   return true
 end
 
@@ -207,23 +193,59 @@ local function finish_round(state, board, now, random)
   portals.finish_appearance(state, now)
   state.round = state.round + 1
   start_player(state, next_player(state, 0), random)
-  state.activeEnemy, state.enemyDueAt, state.enemyMoved, state.enemyIntent = nil, nil, nil, nil
+  state.activeEnemy, state.enemyDueAt, state.enemyMoved, state.enemyIntent, state.enemyMovers = nil, nil, nil, nil, nil
 end
 
+--- Fait bouger d’un pas tous les robots de la liste ; rend le nombre de déplacements.
+-- La caméra suit celui qui finit le plus près d’un survivant.
+local function move_together(state, board, group, random)
+  local places = landmarks(state)
+  local movers, focus, intent, nearest = 0, nil, nil, nil
+  for _, index in ipairs(group) do
+    local enemy = state.enemies[index]
+    robots.act(state, board, enemy, places, random)
+    enemy.remaining = enemy.remaining - 1
+    if state.enemyMoved then
+      movers = movers + 1
+      local distance = robots.nearest_survivor(state, board, enemy.cell)
+      if not nearest or distance < nearest then focus, intent, nearest = index, state.enemyIntent, distance end
+    end
+  end
+  if movers == 0 then return 0 end
+  state.activeEnemy, state.enemyMoved, state.enemyIntent, state.enemyMovers = focus, true, intent, movers
+  return movers
+end
+
+--- Un temps de la phase des robots : ils avancent tous ensemble, puis frappent un par un, puis se replient ensemble.
 function turns.advance_enemies(state, board, now, random)
   if state.phase ~= "enemies" or now < state.enemyDueAt then return end
-  state.enemyIntro = nil
+  state.enemyIntro, state.enemyMovers = nil, nil
 
-  local enemy = state.activeEnemy and state.enemies[state.activeEnemy]
-  while enemy and (enemy.hp == 0 or enemy.remaining == 0) do
-    state.activeEnemy = state.activeEnemy + 1
-    enemy = state.enemies[state.activeEnemy]
+  local played
+  while not played do
+    local approaching, retreating, striker = {}, {}, nil
+    for index, enemy in ipairs(state.enemies) do
+      if enemy.hp > 0 and enemy.remaining > 0 then
+        if robots.strikes(state, board, enemy) then striker = striker or index
+        elseif enemy.struck then retreating[#retreating + 1] = index
+        else approaching[#approaching + 1] = index end
+      end
+    end
+    if #approaching > 0 then
+      played = move_together(state, board, approaching, random) > 0
+    elseif striker then
+      local enemy = state.enemies[striker]
+      state.activeEnemy = striker
+      robots.act(state, board, enemy, {}, random)
+      enemy.remaining = enemy.remaining - 1
+      played = true
+    elseif #retreating > 0 then
+      played = move_together(state, board, retreating, random) > 0
+    else break end
   end
 
-  if enemy then
-    robots.act(state, board, enemy, landmarks(state), random)
-    enemy.remaining = enemy.remaining - 1
-    state.enemyDueAt = now + enemy_interval(state)
+  if played then
+    state.enemyDueAt = now + (state.enemyMoved and move_interval_ms or action_interval_ms)
     lost(state)
   else
     finish_round(state, board, now, random)
@@ -238,10 +260,11 @@ local function finish_turn(state, board, now, random)
     start_player(state, next_index, random)
     return
   end
-  local first_enemy
+  local first_enemy, nearest
   robots.begin_phase(state, board)
   for index, enemy in ipairs(state.enemies) do
-    if enemy.hp > 0 and not first_enemy then first_enemy = index end
+    local distance = enemy.hp > 0 and robots.nearest_survivor(state, board, enemy.cell)
+    if distance and (not nearest or distance < nearest) then first_enemy, nearest = index, distance end
   end
   state.phase = "enemies"
   state.enemyIntro = true
