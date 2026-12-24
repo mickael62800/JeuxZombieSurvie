@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = defineProps<{ kind: 'items' | 'classes' | 'zombies'; id: string | number | false }>()
+const props = defineProps<{ kind: 'items' | 'classes' | 'robots'; id: string | number | false }>()
 const illustrations = import.meta.glob<string>('../../assets/cards/*/*.webp', {
   eager: true,
   import: 'default',

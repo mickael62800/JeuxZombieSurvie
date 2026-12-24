@@ -1,29 +1,136 @@
 local missions = {}
 
-local configuration = {
-  name = "Évacuation des Arcades",
-  objects = {
-    { name = "Batterie de secours", building = "Atelier municipal", cell = "G4" }
+-- Une mission réunit des lieux à visiter, un quota d’éliminations facultatif, puis une sortie ou une position à tenir.
+-- `waves` : tirages de renforts par fin de manche (1.5 : un, puis deux, en alternance) ; `hold.waves` : ceux qui s’y ajoutent tant que la position est tenue.
+local catalog = {
+  {
+    id = "evacuation", name = "Évacuation des Arcades", difficulty = 1, par = 16, waves = 2,
+    summary = "Une batterie, cinq robots, une sortie.",
+    briefing = "Le camion d’évacuation attend au bout de la digue, batterie à plat. Celle de l’atelier municipal fera l’affaire. Dégagez la route, puis montez tous à bord.",
+    requiredKills = 5, exit = "X18",
+    objects = { { name = "Batterie de secours", building = "Atelier municipal", cell = "G4", action = "search" } }
   },
-  requiredKills = 5,
-  exit = "X18"
+  {
+    id = "disparus", name = "Les Disparus", difficulty = 2, par = 20, waves = 1.5,
+    summary = "Trois habitants piégés, trois immeubles.",
+    briefing = "Trois habitants répondent encore à la radio. Ils se cachent dans des immeubles que les machines fouillent pièce par pièce. Trouvez-les et ramenez tout le monde à la sortie.",
+    requiredKills = 0, exit = "X18", draw = 3,
+    objects = {
+      { name = "Nora, l’électricienne", building = "Café du Square", cell = "G2" },
+      { name = "Malik, le livreur", building = "Épicerie des Forges", cell = "J8" },
+      { name = "Mme Aubry", building = "Résidence des Forges", cell = "H2" },
+      { name = "Le petit Sacha", building = "Loge du Gardien", cell = "N12" },
+      { name = "Inès, l’infirmière", building = "Logements des Quais", cell = "J15" },
+      { name = "Paul, le vigile", building = "Supérette du Levant", cell = "U8" }
+    },
+    verb = "Secourir"
+  },
+  {
+    id = "signal", name = "Couper le signal", difficulty = 3, par = 26, waves = 1,
+    summary = "Saboter les trois portails, un par un.",
+    briefing = "Les machines arrivent par trois accès de service. Chaque accès saboté se tait pour de bon, mais sa réserve sort dès que vous posez le pied dessus. Coupez les trois, puis disparaissez.",
+    requiredKills = 0, exit = "X18", verb = "Saboter",
+    objects = {
+      { name = "Portail des Arcades", building = "Accès nord-ouest", cell = "A3", steps = 1, portal = true },
+      { name = "Portail des Quais", building = "Accès sud-ouest", cell = "C18", steps = 1, portal = true },
+      { name = "Portail du Levant", building = "Accès est", cell = "Z7", steps = 1, portal = true }
+    }
+  },
+  {
+    id = "balise", name = "La Balise", difficulty = 2, par = 18, waves = 2,
+    summary = "Allumer la balise et tenir la place.",
+    briefing = "Un hélicoptère survole la zone, mais il lui faut un repère. Récupérez l’émetteur au dépôt, branchez-le place du Marché et tenez cinq manches. Toutes les machines du quartier vont l’entendre.",
+    requiredKills = 0, verb = "Brancher",
+    objects = {
+      { name = "Émetteur radio", building = "Dépôt des Quais", cell = "C10", action = "search" },
+      { name = "Balise d’appel", building = "Place du Marché", cell = "L15", steps = 2, requires = 1 }
+    },
+    hold = { cell = "L15", name = "Place du Marché", rounds = 5, waves = 5, streets = { "K10", "G14", "G17", "T17" } }
+  }
 }
 
-function missions.new()
-  local objects = {}
-  for index, item in ipairs(configuration.objects) do
-    objects[index] = { name = item.name, building = item.building, cell = item.cell, found = false }
-  end
-  return {
-    name = configuration.name, objects = objects, requiredKills = configuration.requiredKills,
-    exit = configuration.exit
+missions.catalog = {}
+for index, entry in ipairs(catalog) do
+  missions.catalog[index] = {
+    id = entry.id, name = entry.name, difficulty = entry.difficulty, summary = entry.summary, briefing = entry.briefing
   }
 end
 
-function missions.object_at(state, cell)
-  for _, item in ipairs(state.mission.objects) do
-    if not item.found and item.cell == cell then return item end
+local function find(id)
+  for _, entry in ipairs(catalog) do
+    if entry.id == id then return entry end
   end
+end
+
+function missions.new(id, random)
+  local entry = find(id) or catalog[1]
+  local pool, objects = {}, {}
+  for index in ipairs(entry.objects) do pool[index] = index end
+  while entry.draw and #pool > entry.draw do table.remove(pool, random(#pool)) end
+  for index, source in ipairs(pool) do
+    local item = entry.objects[source]
+    objects[index] = {
+      name = item.name, building = item.building, cell = item.cell, found = false,
+      action = item.action or "interact", verb = item.action == "search" and "Fouiller" or entry.verb,
+      steps = item.steps or 1, progress = 0, requires = item.requires, portal = item.portal
+    }
+  end
+  return {
+    id = entry.id, name = entry.name, briefing = entry.briefing, difficulty = entry.difficulty, par = entry.par, waves = entry.waves,
+    objects = objects, requiredKills = entry.requiredKills, exit = entry.exit,
+    hold = entry.hold and { cell = entry.hold.cell, name = entry.hold.name, rounds = entry.hold.rounds, waves = entry.hold.waves, streets = entry.hold.streets, progress = 0, active = false }
+  }
+end
+
+local function locked(mission, item)
+  return item.requires and not mission.objects[item.requires].found
+end
+
+function missions.object_at(state, cell, action)
+  for _, item in ipairs(state.mission.objects) do
+    if not item.found and item.cell == cell and item.action == action and not locked(state.mission, item) then return item end
+  end
+end
+
+local function occupied(state, cell)
+  for _, enemy in ipairs(state.enemies) do
+    if enemy.hp > 0 and enemy.cell == cell then return true end
+  end
+end
+
+function missions.interaction(state, player)
+  local item = missions.object_at(state, player.cell, "interact")
+  if not item then return end
+  return { name = item.name, verb = item.verb, steps = item.steps, progress = item.progress, blocked = occupied(state, player.cell) == true }
+end
+
+function missions.interact(state, player)
+  local item = missions.object_at(state, player.cell, "interact")
+  if not item then return "no_objective" end
+  if occupied(state, player.cell) then return "enemy_occupied" end
+  item.progress = item.progress + 1
+  if item.progress < item.steps then return end
+  item.found = true
+  if item.portal then
+    for _, portal in ipairs(state.portals) do
+      if portal.cell == item.cell then portal.closed, portal.reserve = true, { 0, 0, 0 } end
+    end
+  end
+  if state.mission.hold and state.mission.hold.cell == item.cell then state.mission.hold.active = true end
+  return nil, item.name
+end
+
+-- La position compte une manche si un survivant l’occupe encore après le tour des robots.
+function missions.hold_round(state)
+  local hold = state.mission.hold
+  if not hold or not hold.active then return false end
+  for _, player in ipairs(state.players) do
+    if player.hp > 0 and player.cell == hold.cell then
+      hold.progress = hold.progress + 1
+      break
+    end
+  end
+  return true
 end
 
 function missions.update(state)
@@ -43,12 +150,16 @@ function missions.update(state)
 
   mission.kills, mission.remaining = kills, remaining
   mission.survivors, mission.atExit = living, at_exit
-  local complete = true
+  local complete = kills >= mission.requiredKills
   for _, item in ipairs(mission.objects) do
     if not item.found then complete = false break end
   end
-  mission.ready = complete and kills >= mission.requiredKills and remaining == 0
-  if state.phase == "players" and mission.ready and living > 0 and at_exit == living then
+  if mission.hold and mission.hold.progress < mission.hold.rounds then complete = false end
+  mission.ready = complete
+  mission.exitBlocked = mission.exit ~= nil and occupied(state, mission.exit) == true
+  -- La sortie doit seulement être libre : de nouveaux robots arrivent à chaque manche ailleurs sur le plateau.
+  if state.phase == "players" and complete and living > 0
+    and (not mission.exit or at_exit == living and not mission.exitBlocked) then
     state.phase = "won"
   end
 end

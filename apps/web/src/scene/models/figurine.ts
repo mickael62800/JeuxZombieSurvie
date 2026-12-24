@@ -6,7 +6,9 @@ export function createFigurine({ box, mesh }: MeshFactory, kind: Figurine['kind'
   const robot = kind === 'robot'
   const piece = new T.Group()
   piece.rotation.y = robot ? -.36 : .44
-  mesh(new T.CylinderGeometry(.34, .38, .085, 32), tint, 0, .043, 0, piece)
+  // Socle assombri : sous le soleil bas, la teinte pure virait au fluo.
+  const base = new T.Color(tint).multiplyScalar(robot ? .5 : .72).getHex()
+  mesh(new T.CylinderGeometry(.34, .38, .085, 32), base, 0, .043, 0, piece)
   for (const foot of [-.12, .12]) box(.15, .28, .19, 0x24313a, foot, .23, 0, piece)
   box(.43, .35, .28, tint, 0, .51, 0, piece)
   for (const arm of [-.28, .28]) box(.13, .27, .16, tint, arm, .5, 0, piece)

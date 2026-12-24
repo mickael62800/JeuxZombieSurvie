@@ -93,11 +93,14 @@ function perception.noise(state, cell, level)
   state.noises[#state.noises + 1] = { cell = cell, level = level, revision = state.revision + 1 }
 end
 
+-- Portée d’écoute selon le niveau du bruit, en cases de trajet.
+local hearing = { 5, 10, 18 }
+
 function perception.loudest(noises, distances)
   local best
   for _, noise in ipairs(noises) do
     local distance = distances[noise.cell]
-    if distance and (not best or noise.level > best.level
+    if distance and distance <= hearing[noise.level] and (not best or noise.level > best.level
       or (noise.level == best.level and (distance < distances[best.cell]
       or (distance == distances[best.cell] and noise.revision > best.revision)))) then
       best = noise

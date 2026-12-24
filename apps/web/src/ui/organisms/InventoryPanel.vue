@@ -3,11 +3,14 @@ import { computed, ref, watch } from 'vue'
 import type { GameCommand, GameState } from '../../../../../packages/protocol/game'
 import BoardButton from '../atoms/BoardButton.vue'
 import CardArt from '../atoms/CardArt.vue'
+import HealthPips from '../atoms/HealthPips.vue'
+import LevelTrack from '../molecules/LevelTrack.vue'
+import PowerPanel from './PowerPanel.vue'
 import { survivorAccent } from '../../board/survivors'
 import ItemDetails from '../molecules/ItemDetails.vue'
 
 const props = defineProps<{ game: GameState; viewed: number; busy: boolean }>()
-defineEmits<{ view: [player: number]; action: [type: GameCommand['type'], destination?: string] }>()
+defineEmits<{ view: [player: number]; action: [type: GameCommand['type'], destination?: string]; chooseSkill: [] }>()
 
 const player = computed(() => props.game.players[props.viewed - 1])
 const activeCombinations = computed(() => {
@@ -42,18 +45,21 @@ function canMount(item: string, hand: typeof hands[number]) {
         v-for="(entry, index) in game.players" :key="index" :aria-pressed="viewed === index + 1"
         :style="survivorAccent(index + 1)"
         @click="$emit('view', index + 1)"
-      >Joueur {{ index + 1 }} · Niv. {{ entry.level }}</BoardButton>
+      >{{ game.classes[entry.classId].name }}</BoardButton>
     </div>
     <div class="survivor-card" :style="survivorAccent(viewed)">
       <CardArt kind="classes" :id="player.classId" />
       <div>
-        <h2>Joueur {{ viewed }}</h2>
-        <strong>{{ game.classes[player.classId]?.name }}</strong>
-        <small>Niv. {{ player.level }}/20 · {{ player.hp }}/4 PV</small>
+        <small>Joueur {{ viewed }}</small>
+        <h2>{{ game.classes[player.classId].name }}</h2>
+        <HealthPips :hp="player.hp" />
+        <small>{{ player.kills }} robot{{ player.kills > 1 ? 's' : '' }} détruit{{ player.kills > 1 ? 's' : '' }}</small>
       </div>
     </div>
-    <small v-if="player.hp === 0">Hors combat</small>
-    <small v-else-if="game.phase === 'players' && viewed === game.active">{{ game.actions }} action{{ game.actions === 1 ? '' : 's' }} restante{{ game.actions === 1 ? '' : 's' }}</small>
+    <div :style="survivorAccent(viewed)">
+      <LevelTrack :level="player.level" />
+      <PowerPanel :game="game" :viewed="viewed" :can-act="canAct" @use="$emit('action', 'use-skill', $event)" @choose="$emit('chooseSkill')" />
+    </div>
 
     <section v-if="game.combat" class="combat-result" aria-label="Dernier combat" aria-live="polite">
       <h3>Dernier combat</h3>

@@ -5,7 +5,7 @@ local function skill(name, description, effect, value, ally)
 end
 
 classes.catalog = {
-  medic = { name = "Médecin", description = "Soins et protection au contact.", skills = {
+  medic = { name = "Médecin", description = "Relève les alliés tombés, leur donne des actions et gagne 1 niveau pour 2 PV rendus.", skills = {
     skill("Pansement", "Rend 1 PV au survivant proche le plus blessé, à une case maximum.", "heal", 1, true),
     skill("Garde rapprochée", "Ajoute 1 dé à la prochaine défense d’un survivant proche.", "guard", 1, true),
     skill("Trousse de secours", "Rend 2 PV au survivant proche le plus blessé.", "heal", 2, true),
@@ -15,17 +15,17 @@ classes.catalog = {
     skill("Stabilisation", "Rend jusqu’à 4 PV au survivant proche le plus blessé.", "heal", 4, true),
     skill("Bouclier humain", "Annule jusqu’à 2 touches sur la prochaine défense d’un survivant proche.", "parry", 2, true),
   } },
-  brawler = { name = "Combattant de mêlée", description = "Frappes rapprochées et dégagement.", skills = {
+  brawler = { name = "Combattant de mêlée", description = "Accumule de la rage en frappant et en encaissant, repousse les robots et ouvre les portes sans jet.", skills = {
     skill("Coup de poing", "Prépare une attaque de mêlée : 1 dé, 4+, 1 dégât.", "strike", 1),
     skill("Esquive", "Ajoute 1 dé à ta prochaine défense.", "guard", 1),
-    skill("Percée", "Annule le surcoût lié aux zombies lors de ta prochaine fuite.", "escape", 1),
+    skill("Percée", "Annule le surcoût lié aux robots lors de ta prochaine fuite.", "escape", 1),
     skill("Coup de coude", "Prépare une attaque de mêlée : 1 dé, 4+, 2 dégâts.", "strike", 2),
     skill("Balayage", "Prépare une attaque de mêlée : 2 dés, 4+, 1 dégât par touche.", "sweep", 2),
     skill("Parade", "Annule une touche lors de ta prochaine défense.", "parry", 1),
     skill("Coup décisif", "Prépare une attaque de mêlée : 1 dé, 4+, 3 dégâts.", "strike", 3),
     skill("Enchaînement", "Prépare une attaque de mêlée : 3 dés, 4+, 1 dégât par touche.", "sweep", 3),
   } },
-  marksman = { name = "Tireur", description = "Précision et volume de feu à distance.", skills = {
+  marksman = { name = "Tireuse", description = "Marque une cible, vise jambes, arme ou capteur. Un tir sans avoir bougé touche plus facilement.", skills = {
     skill("Visée appliquée", "Abaisse de 1 le seuil de ton prochain tir.", "accuracy", 1),
     skill("Tir rapide", "Ajoute 1 dé à ton prochain tir.", "dice", 1),
     skill("Prendre appui", "Augmente de 1 la portée maximale de ton prochain tir.", "range", 1),
@@ -44,11 +44,17 @@ function classes.initialize(player, class_id)
   player.skills = { false, false, false, false }
   player.usedSkills = { false, false, false, false }
   player.buffs = {}
+  player.usedSpecials = {}
+  player.moved = false
+  if class_id == "brawler" then player.rage = 0 end
+  if class_id == "medic" then player.care = 0 end
 end
 
 function classes.begin_turn(player)
   local guard, parry = player.buffs.guard, player.buffs.parry
   player.usedSkills = { false, false, false, false }
+  player.usedSpecials = {}
+  player.moved = false
   player.buffs = { guard = guard, parry = parry }
 end
 

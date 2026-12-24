@@ -5,7 +5,7 @@ import BoardButton from '../atoms/BoardButton.vue'
 import type { Door } from '../../board/arcades'
 import type { DoorRoll } from '../../../../../packages/protocol/game'
 
-defineProps<{ door: Door; canRoll: boolean; busy: boolean; roll?: DoorRoll; message: string }>()
+defineProps<{ door: Door; canRoll: boolean; busy: boolean; roll?: DoorRoll; message: string; forced: boolean }>()
 defineEmits<{ close: []; launch: [] }>()
 
 const dialog = ref<HTMLDialogElement>()
@@ -15,16 +15,16 @@ onMounted(() => dialog.value?.showModal())
 <template>
   <dialog ref="dialog" class="door-dialog" aria-labelledby="door-title" @cancel.prevent="$emit('close')">
     <h2 id="door-title">Ouvrir la porte</h2>
-    <p>{{ door.name }} · 1 action · {{ door.threshold }} ou plus sur un D6</p>
+    <p>{{ door.name }} · 1 action · {{ forced ? 'le Combattant l’enfonce sans jet, bruit fort' : door.threshold + ' ou plus sur un D6' }}</p>
     <div class="dice-zone" aria-live="polite">
-      <DiceRoll v-if="roll" :values="[roll.value]" label="Dé de la porte" />
-      <strong v-if="roll" class="dice-outcome">{{ roll.value }} sur 6 · {{ roll.opened ? 'Porte ouverte' : 'Porte toujours fermée' }}</strong>
+      <DiceRoll v-if="roll && !roll.forced" :values="[roll.value]" label="Dé de la porte" />
+      <strong v-if="roll" class="dice-outcome">{{ roll.forced ? 'Porte enfoncée' : roll.value + ' sur 6 · ' + (roll.opened ? 'Porte ouverte' : 'Porte toujours fermée') }}</strong>
       <small v-if="message">{{ message }}</small>
     </div>
     <div class="door-buttons">
       <BoardButton class="door-back" @click="$emit('close')">Fermer</BoardButton>
       <BoardButton :disabled="busy || !canRoll" @click="$emit('launch')">
-        {{ busy ? 'Lancer en cours…' : roll && !roll.opened ? 'Relancer le dé' : 'Lancer le dé' }}
+        {{ forced ? 'Enfoncer la porte' : busy ? 'Lancer en cours…' : roll && !roll.opened ? 'Relancer le dé' : 'Lancer le dé' }}
       </BoardButton>
     </div>
   </dialog>

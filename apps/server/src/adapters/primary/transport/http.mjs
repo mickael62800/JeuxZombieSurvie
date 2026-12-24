@@ -5,11 +5,14 @@ const destinations = new Map([
   ['resolve-loot', /^(keep|leave|[1-6])$/],
   ['give-item', /^[1-6]:[1-3]$/],
   ['craft', /^(fire_vial|decoy)$/], ['throw-item', /^[1-6]:[A-Z](?:[1-9]|1[0-8])$/],
-  ['start-game', null], ['choose-skill', /^[1-8]$/], ['use-skill', /^[1-4]$/],
+  ['choose-mission', /^[a-z]{1,20}$/], ['interact', null], ['start-game', null], ['new-game', null], ['choose-skill', /^[1-8]$/], ['use-skill', /^[1-4]$/],
   ['move', /^[A-Z](?:[1-9]|1[0-8])$/], ['confirm-move', /^[A-Z](?:[1-9]|1[0-8])$/], ['cross-barricade', /^[A-Z](?:[1-9]|1[0-8])$/], ['open-door', /^[A-Z](?:[1-9]|1[0-8])$/],
   ['mount-left', /^[1-6]$/], ['mount-right', /^[1-6]$/], ['unmount-left', null], ['unmount-right', null],
   ['equip-left', /^[1-6]$/], ['equip-right', /^[1-6]$/], ['discard', /^[1-6]$/],
-  ['attack', /^(left|right|skill):[A-Z](?:[1-9]|1[0-8])$/], ['search', null], ['end-turn', null], ['unequip-left', null], ['unequip-right', null],
+  ['attack', /^(left|right|skill):[A-Z](?:[1-9]|1[0-8])(:(legs|weapon|sensor))?$/], ['search', null], ['end-turn', null],
+  ['mark', /^[A-Z](?:[1-9]|1[0-8])$/], ['shove', /^[A-Z](?:[1-9]|1[0-8])$/], ['close-door', /^[A-Z](?:[1-9]|1[0-8])$/],
+  ['revive', /^[1-3]$/], ['adrenaline', /^[1-3]$/], ['fury', null], ['taunt', null],
+  ['unequip-left', null], ['unequip-right', null],
 ])
 
 function normalizeState(state) {
@@ -17,7 +20,15 @@ function normalizeState(state) {
   if (!Array.isArray(state.noises)) state.noises = []
   if (!Array.isArray(state.fires)) state.fires = []
   if (!Array.isArray(state.enemies)) state.enemies = []
-  for (const player of state.players) if (!Array.isArray(player.bag)) player.bag = []
+  for (const player of state.players) {
+    if (!Array.isArray(player.bag)) player.bag = []
+    if (Array.isArray(player.buffs)) player.buffs = {}
+    if (Array.isArray(player.usedSpecials)) player.usedSpecials = {}
+  }
+  for (const key of ['signals', 'blasts']) if (!Array.isArray(state[key])) state[key] = []
+  for (const key of ['specials', 'relays']) if (!Array.isArray(state.options[key])) state.options[key] = []
+  for (const special of state.options.specials) if (special.targets && !Array.isArray(special.targets)) special.targets = []
+  for (const blast of state.blasts) if (!Array.isArray(blast.victims)) blast.victims = []
   if (!Array.isArray(state.options.targets)) state.options.targets = []
   if (!Array.isArray(state.options.throwTargets)) state.options.throwTargets = []
   return state

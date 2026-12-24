@@ -7,7 +7,7 @@ import { createGameServer } from './adapters/primary/transport/http.mjs'
 
 const lua = await new LuaFactory().createEngine({ enableProxy: false })
 const readLua = path => readFile(new URL(path, import.meta.url), 'utf8')
-const [rules, application, cards, combat, portals, mission, progression, perception, classes] = await Promise.all([
+const [rules, application, cards, combat, portals, mission, progression, perception, classes, robots, specials] = await Promise.all([
   readLua('./core/domain/turns.lua'),
   readLua('./core/application/usecases/game.lua'),
   readLua('./core/domain/cards.lua'),
@@ -17,6 +17,8 @@ const [rules, application, cards, combat, portals, mission, progression, percept
   readLua('./core/domain/progression.lua'),
   readLua('./core/domain/perception.lua'),
   readLua('./core/domain/classes.lua'),
+  readLua('./core/domain/robots.lua'),
+  readLua('./core/domain/specials.lua'),
 ])
 const neighbors = createNeighbors()
 const tiles = buildTiles()
@@ -45,14 +47,16 @@ lua.global.set('game_random', maximum => randomInt(1, maximum + 1))
 const loadModule = source => 'function(...)\n' + source + '\nend'
 await lua.doString(
   'local cards = (' + loadModule(cards) + ')()\n'
-  + 'local combat = (' + loadModule(combat) + ')(cards)\n'
   + 'local portals = (' + loadModule(portals) + ')()\n'
   + 'local mission = (' + loadModule(mission) + ')()\n'
   + 'local progression = (' + loadModule(progression) + ')()\n'
   + 'local perception = (' + loadModule(perception) + ')()\n'
+  + 'local combat = (' + loadModule(combat) + ')(cards)\n'
+  + 'local robots = (' + loadModule(robots) + ')(perception, combat)\n'
+  + 'local specials = (' + loadModule(specials) + ')(perception, robots, progression)\n'
   + 'local classes = (' + loadModule(classes) + ')()\n'
-  + 'local rules = (' + loadModule(rules) + ')(cards, combat, portals, mission, progression, perception, classes)\n'
-  + 'local setup = ' + loadModule(application) + '\nsetup(rules, board_neighbors, board_doors, board_interiors, board_portals, team_spawn, board_terrain, board_geometry, game_random)',
+  + 'local rules = (' + loadModule(rules) + ')(cards, combat, portals, mission, progression, perception, classes, robots, specials)\n'
+  + 'local setup = ' + loadModule(application) + '\nlocal board = { neighbors = board_neighbors, doors = board_doors, interiors = board_interiors, terrain = board_terrain, geometry = board_geometry }\nsetup(rules, board, board_portals, team_spawn, game_random)',
 )
 const play = lua.global.get('play_action')
 const advance = lua.global.get('advance_enemies')
@@ -76,7 +80,7 @@ const server = createGameServer({
     return result
   },
 })
-const port = 5174
+const port = Number(process.env.ZONE04_PORT) || 5174
 server.listen(port, '127.0.0.1', () => console.log('API de jeu sur http://127.0.0.1:' + port))
 server.on('close', () => {
   timers.forEach(timer => clearTimeout(timer))

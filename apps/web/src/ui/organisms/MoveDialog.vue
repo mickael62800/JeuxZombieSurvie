@@ -11,24 +11,24 @@ const title = computed(() => {
   if (props.move.obstacle === 'hedge') return 'Traverser la haie'
   if (props.move.water) return 'Traverser la chaussée inondée'
   if (props.move.obstacle === 'barricade') return 'Franchir la barricade en feu'
-  return 'Se dégager des zombies'
+  return 'Se dégager des robots'
 })
 onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" class="door-dialog" aria-labelledby="move-title" @cancel.prevent="!busy && $emit('cancel')">
+  <dialog ref="dialog" class="door-dialog" aria-labelledby="move-title" @cancel.prevent="!busy && $emit('cancel')" @close="$emit('cancel')">
     <h2 id="move-title">{{ title }}</h2>
     <template v-if="roll">
       <div class="dice-zone" aria-live="polite">
         <DiceRoll :values="[roll.value]" label="Dé d’embuscade" />
-        <strong class="dice-outcome">{{ roll.spawned ? 'Un Rôdeur surgit sur ta case' : 'Aucun zombie ne surgit' }}</strong>
+        <strong class="dice-outcome">{{ roll.spawned ? 'Un Rôdeur surgit sur ta case' : 'Aucun robot ne surgit' }}</strong>
       </div>
       <div class="door-buttons"><BoardButton @click="$emit('cancel')">Fermer</BoardButton></div>
     </template>
     <template v-else>
       <p>Ce passage coûte <strong>{{ move.cost }} actions</strong>.</p>
-      <p v-if="move.enemies">Se dégager de {{ move.enemies }} zombie{{ move.enemies > 1 ? 's' : '' }} augmente le coût.</p>
+      <p v-if="move.enemies">Se dégager de {{ move.enemies }} robot{{ move.enemies > 1 ? 's' : '' }} augmente le coût.</p>
       <p v-if="move.ambush">Personne ne voit derrière la haie. Sur un 1 au dé, un Rôdeur surgit sur ta case.</p>
       <p v-if="actions < move.cost">Actions restantes : {{ actions }}.</p>
       <div class="door-buttons">

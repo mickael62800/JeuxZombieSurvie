@@ -22,7 +22,7 @@ onMounted(() => dialog.value?.showModal())
 
 <template>
   <dialog ref="dialog" class="appearance-dialog" aria-labelledby="appearance-title" @cancel.prevent>
-    <h2 id="appearance-title">Arrivée des zombies</h2>
+    <h2 id="appearance-title">Arrivée des robots</h2>
     <div class="appearance-slots" aria-live="polite">
       <section v-for="slot in slots" :key="slot.name" class="appearance-slot">
         <h3>{{ slot.name }}</h3>

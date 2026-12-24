@@ -4,3 +4,7 @@ dist/
 .env.*
 !.env.example
 *.log
+
+# Sauvegardes automatiques de Blender et fichiers Python compilés
+*.blend1
+__pycache__/

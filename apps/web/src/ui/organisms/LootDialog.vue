@@ -15,7 +15,7 @@ onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" class="door-dialog loot-dialog" aria-labelledby="loot-title" @cancel.prevent>
+  <dialog ref="dialog" class="door-dialog loot-dialog" aria-labelledby="loot-title" @cancel.prevent @close="dialog?.showModal()">
     <h2 id="loot-title">Carte trouvée</h2>
     <div class="loot-layout">
       <ItemDetails class="loot-reveal" :item-id="item" :card="game.catalog[item]" />

@@ -31,8 +31,8 @@ cards.catalog = {
   heat_cell = { name = "Capsule thermique", rarity = "common", hands = 0, component = true },
   broken_clock = { name = "Réveil cassé", rarity = "common", hands = 0, component = true },
   battery = { name = "Pile", rarity = "common", hands = 0, component = true },
-  fire_vial = { name = "Fiole incendiaire", rarity = "uncommon", hands = 0, throwable = true, description = "Inflige 2 dégâts aux zombies encore sur la case à la fin de leur tour." },
-  decoy = { name = "Leurre sonore", rarity = "uncommon", hands = 0, throwable = true, description = "Crée un bruit de niveau 3. Les zombies qui voient un survivant gardent leur cible." }
+  fire_vial = { name = "Fiole incendiaire", rarity = "uncommon", hands = 0, throwable = true, description = "Inflige 2 dégâts aux robots encore sur la case à la fin de leur tour." },
+  decoy = { name = "Leurre sonore", rarity = "uncommon", hands = 0, throwable = true, description = "Crée un bruit de niveau 3. Les robots qui voient un survivant gardent leur cible." }
 }
 
 cards.combinations = {
@@ -71,7 +71,7 @@ function cards.give(giver, recipient, slot)
 end
 
 function cards.player(cell, weapon)
-  return { cell = cell, hp = 4, level = 1, searches = {}, bag = {}, left = weapon, right = false, attachments = { left = false, right = false } }
+  return { cell = cell, hp = 4, level = 1, kills = 0, searches = {}, bag = {}, left = weapon, right = false, attachments = { left = false, right = false } }
 end
 
 function cards.equipped(player)

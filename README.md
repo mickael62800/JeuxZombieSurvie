@@ -46,54 +46,89 @@ npm.cmd --prefix apps/web ci
 npm.cmd --prefix apps/web run dev
 ```
 
-Le navigateur transmet la destination et la révision courante à l’API via Vite. Le serveur conserve les parties en mémoire et les identifie avec un cookie de session. Lua applique les trois actions par joueur et valide les déplacements selon les connexions du plateau, dont les entrées des bâtiments. Après le deuxième joueur, les zombies jouent côté serveur, une action toutes les 1,5 seconde. Le Rôdeur a 1 PV et 2 actions, le Rapide 2 PV et 1 action, et le Titan 3 PV et 1 action.
+Le navigateur transmet la destination et la révision courante à l’API via Vite. Le serveur conserve les parties en mémoire et les identifie avec un cookie de session. Lua applique les trois actions par joueur et valide les déplacements selon les connexions du plateau, dont les entrées des bâtiments. Après le dernier survivant encore debout, les robots jouent côté serveur : 1,5 seconde pour un combat, 0,8 seconde pour un déplacement (0,48 au-delà de six robots), et presque rien pour un robot immobile. Une ronde sans cible se joue en 0,35 seconde. Les fiches des robots sont dans `apps/server/src/core/domain/portals.lua`, leur comportement dans `robots.lua`.
 
-Le mode actuel alterne deux joueurs sur le même écran. Les comptes et le multijoueur réseau restent à implémenter.
+Le mode actuel alterne trois joueurs sur le même écran. Une fois la partie gagnée ou perdue, le bouton Nouvelle partie en relance une. Les comptes et le multijoueur réseau restent à implémenter.
 
 
 
 
 ## Cartes et combat
 
-Le serveur gère les deux mains, le sac de six cartes et le catalogue. Ranger ou équiper une carte est gratuit pendant son tour. Une arme à deux mains exige les deux mains libres. Le module d’élan équipé donne son bonus au début du prochain tour.
+Le serveur gère les deux mains de chaque survivant, le sac de six cartes et le catalogue. Ranger ou équiper une carte est gratuit pendant son tour. Une arme à deux mains exige les deux mains libres. Le module d’élan équipé donne son bonus au début du prochain tour.
 
-Fouiller une case intérieure inexplorée coûte une action et ajoute une carte au sac. Une attaque coûte une action. La portée est mesurée le long de la ligne de vue, en respectant les murs et les portes fermées. Deux armes du même type utilisables contre la cible combinent leurs dés. Au contact, les zombies attaquent avec des D6 et le joueur lance ses dés de défense, dont le dé supplémentaire du bouclier équipé. Chaque réussite en défense annule une touche.
+Fouiller une case intérieure inexplorée coûte une action et ajoute une carte au sac. Une attaque coûte une action. La portée est mesurée le long de la ligne de vue, en respectant les murs et les portes fermées. Chaque attaque utilise une seule arme ou aptitude, choisie dans la fenêtre d’attaque. Au contact, les robots attaquent avec des D6 et le joueur lance ses dés de défense, dont le dé supplémentaire du bouclier équipé. Chaque réussite en défense annule une touche.
 
 Chaque survivant commence avec une arme commune équipée et un sac vide. Les fouilles donnent des cartes communes (60 %), inhabituelles (25 %), rares (12 %) ou épiques (3 %). Les objets inutilisables occupent une place dans le sac et peuvent être jetés.
 
 
-Un zombie blessé retrouve tous ses PV à la prochaine action de jeu. Les dégâts de plusieurs dés d’une même attaque s’additionnent. Une morsure réussie et non bloquée inflige 1 dégât pour le Rôdeur, 2 pour le Rapide ou 3 pour le Titan.
+Un robot garde ses blessures d’une attaque à l’autre.
+
+## Robots
+
+| Robot | PV | Actions | Touche à | Dégâts | Particularités |
+| --- | --- | --- | --- | --- | --- |
+| Rôdeur | 1 | 2 | 5+ | 1 | S’il voit un survivant au début du tour des robots, il transmet sa position à dix cases. Le détruire coupe le signal. Touche à 4+ s’il partage sa case avec un autre Rôdeur. |
+| Rapide | 2 | 3 | 4+ | 2 | Saute haies, barricades et eau. Vise le survivant isolé, puis le plus blessé. Frappe une fois et se replie. |
+| Titan | 5 | 1 | 3+ | 2 | Blindé de face : 1 dégât de moins par touche, sauf au contact, dans le dos ou s’il est marqué. Frappe toute la case. Enfonce portes fermées et barricades. À 2 PV ou moins, il explose à la fin du tour des robots : 2 dégâts sur sa case, 1 autour, 3 aux robots. |
+
+Un robot suit d’abord un survivant visible, puis le signal d’un Rôdeur, puis un bruit, puis fait sa ronde. Entrer dans l’eau termine le tour d’un Rôdeur ou d’un Titan.
+
+Le réseau compte les attaques de l’équipe. Trois tirs, ou trois attaques de mêlée, en une manche, s’ils sont plus nombreux que l’autre type, annoncent une parade : à la manche suivante, ce type d’attaque doit faire 1 de plus au dé.
+
+## Actions de classe
+
+Elles sont décrites dans `apps/server/src/core/domain/specials.lua`.
+
+| Survivant | Actions |
+| --- | --- |
+| Tireuse | Marquer (gratuit) : cible prioritaire de l’équipe, +1 dégât, blindage ignoré. Viser jambes, arme ou capteur : 1 de plus à faire au dé, le robot perd cette fonction jusqu’à la fin de la manche. Sans avoir bougé, elle tire avec 1 de bonus. |
+| Médecin | Relever un allié tombé sur sa case (2 actions, 1 PV). Adrénaline (1 action) : 1 action de plus au prochain tour d’un allié. Gagne 1 niveau pour 2 PV rendus et 2 niveaux par allié relevé. |
+| Combattant de mêlée | Gagne de la rage en touchant, en détruisant au contact et en perdant des PV (5 au maximum). Repousser (1 action, et 2 points de rage contre un Titan), Fureur (3 points de rage : 2 dés de plus), Provoquer (gratuit). Enfonce les portes sans jet, avec un bruit fort. |
+
+Tout survivant peut fermer une porte ouverte pour 1 action. Seul un Titan peut l’enfoncer ; elle ne se referme plus ensuite.
 
 ## Portails et caméra
 
-Le serveur tire une carte de zombies en réserve au début de chaque tour de survivant. La carte désigne un portail en bordure et ajoute un ou deux zombies à son total du même type. Entrer sur la case de ce portail fait apparaître toute sa réserve. En fin de phase ennemie, un autre tirage fait apparaître ses renforts immédiatement. Le panneau Portails zombies montre les réserves agrégées et les dernières apparitions. Chaque carte de zombies utilise les mêmes probabilités, avec 65 % de Rôdeurs, 30 % de Rapides et 5 % de Titans.
+Le serveur tire une carte de robots en réserve au début de chaque tour de survivant. La carte désigne un portail en bordure et ajoute un ou deux robots à son total du même type. Une réserve contient quatre robots au maximum. Entrer sur la case de ce portail fait apparaître toute sa réserve. En fin de phase ennemie, un ou plusieurs autres tirages, selon la mission, font apparaître leurs renforts immédiatement. Le panneau Portails des robots montre les réserves agrégées et les dernières apparitions. Chaque carte de robots utilise les mêmes probabilités, avec 65 % de Rôdeurs, 30 % de Rapides et 5 % de Titans.
 
 La caméra suit la figurine active. Le bouton Vue d’ensemble permet de regarder la carte entière puis de revenir au suivi. Le glisser et la molette donnent la main jusqu’au prochain changement de figurine active.
 
 
-Les deux survivants démarrent en A7, au bord de la carte. Chaque bâtiment occupe une rangée de trois cases. À la première ouverture réussie de sa porte, le serveur tire une carte de zombies pour chacune des deux pièces latérales. La case d’entrée reste libre.
+Les trois survivants démarrent en A7, au bord de la carte. Chaque bâtiment occupe une rangée de trois cases. À la première ouverture réussie de sa porte, le serveur tire une carte de robots pour chacune des deux pièces latérales. La case d’entrée reste libre.
 
 
-## Objectifs de la mission
+## Missions
 
-Pour évacuer les Arcades, récupère la batterie de secours en fouillant la case G4 de l’atelier municipal, élimine au moins cinq zombies et sécurise le plateau. Une fois ces objectifs remplis, rassemble tous les survivants encore debout sur la sortie K9. La batterie est un objet d’équipe et ne prend aucune place dans un sac.
+L’équipe choisit une mission avant de lancer la partie. Les missions sont décrites dans `apps/server/src/core/domain/mission.lua`.
+
+| Mission | Difficulté | Déroulement |
+| --- | --- | --- |
+| Évacuation des Arcades | Initiation | Trouver la batterie en G4, détruire cinq robots, rejoindre la sortie X18. |
+| Les Disparus | Confirmé | Secourir trois habitants tirés au sort parmi six, puis rejoindre la sortie. |
+| La Balise | Confirmé | Trouver l’émetteur en C10, brancher la balise en L15 (deux actions), puis y finir cinq manches. |
+| Couper le signal | Expert | Saboter les trois portails, puis rejoindre la sortie. |
+
+Une étape de mission coûte une action, exige une case sans robot et fait un bruit de niveau 2. Elle donne trois niveaux au survivant qui la termine. Un portail saboté n’envoie plus de renforts. Chaque mission fixe le nombre de tirages de renforts en fin de manche (`waves`). Tant que la balise est allumée, cinq tirages s’y ajoutent dans les rues voisines, avec un bruit de niveau 3 sur la place.
+
+Quand les objectifs sont remplis, tous les survivants encore debout doivent se trouver sur la sortie, et aucun robot ne doit l’occuper. Des robots peuvent rester ailleurs sur le plateau. L’écran de fin donne une étoile pour la réussite, une si personne n’est tombé et une si l’équipe termine dans le nombre de manches prévu.
 
 ## Progression
 
-Les survivants commencent au niveau 1. Une élimination donne un niveau. Récupérer un objet de mission ou atteindre le quota d’éliminations donne trois niveaux au survivant qui le réalise. Le niveau est plafonné à 20.
+Les survivants commencent au niveau 1. Une élimination donne un niveau. Le Médecin progresse aussi en soignant. Terminer une étape de mission ou atteindre le quota d’éliminations donne trois niveaux au survivant qui le réalise. Le niveau est plafonné à 20.
 
-Les niveaux 1 à 4 donnent des tirages de portail à ×0,5, arrondis à l’entier inférieur. Les paliers suivants sont 5 (×1), 10 (×2) et 15 (×3). Le niveau le plus élevé de l’équipe fixe la taille des nouveaux tirages de portail. Les cartes d’apparition dans les bâtiments et les réserves accumulées conservent leur taille. Le joueur 1 reçoit le pistolet simple et le joueur 2 un fusil simple à deux mains qui inflige deux dégâts par touche.
+Les niveaux 1 à 4 donnent des tirages de portail à ×0,5, arrondis à l’entier supérieur. Les paliers suivants sont 5 (×1), 10 (×2) et 15 (×3). Le niveau le plus élevé de l’équipe fixe la taille des nouveaux tirages de portail. Les cartes d’apparition dans les bâtiments et les réserves accumulées conservent leur taille. Le joueur 1 (Tireuse) reçoit un fusil simple à deux mains qui inflige deux dégâts par touche, le joueur 2 (Médecin) un pistolet simple et le joueur 3 (Combattant de mêlée) un bâton.
 
 
 
 Enjamber une barricade en feu coûte deux actions à un survivant et demande une confirmation. Les budgets de base sont de trois actions aux niveaux 1 à 4, quatre aux niveaux 5 à 9, cinq aux niveaux 10 à 14 et six aux niveaux 15 à 20. Un palier atteint pendant le tour accorde immédiatement l’action supplémentaire.
 
-Une attaque cible une case. Les touches sont affectées aux Rôdeurs, puis aux Rapides, puis aux Titans. Plusieurs touches d’une même attaque peuvent achever un zombie. Une touche ne traverse pas sa cible. Les bonus équipés peuvent ajouter des dégâts par touche (maximum trois) ou abaisser le seuil de réussite.
+Une attaque cible une case. Les touches vont au robot marqué, puis à ceux qui ont le moins de PV. Plusieurs touches d’une même attaque peuvent achever un robot. Une touche ne traverse pas sa cible. Les bonus équipés peuvent ajouter des dégâts par touche (maximum trois) ou abaisser le seuil de réussite.
 
 
 ## Ligne de vue et bruits
 
-Les tirs suivent une ligne droite. Une diagonale est possible depuis ou vers une grande case de quatre carrés si les passages de part et d’autre du coin sont ouverts. Les zombies poursuivent d’abord le survivant visible le plus proche. Sans ligne de vue, ils recherchent le bruit accessible le plus fort, puis le plus proche en cas d’égalité.
+Les tirs suivent une ligne droite. Une diagonale est possible depuis ou vers une grande case de quatre carrés si les passages de part et d’autre du coin sont ouverts. Les robots poursuivent d’abord un survivant visible, choisi selon leur type. Sans ligne de vue ni signal, ils recherchent le bruit accessible le plus fort, puis le plus proche en cas d’égalité. Un bruit s’entend à 5, 10 ou 18 cases de trajet selon son niveau.
 
 Un déplacement ou une fouille fait un bruit de niveau 1, une tentative d’ouverture de porte un bruit de niveau 2 et un tir un bruit de niveau 3. Chaque case garde son bruit maximal jusqu’à la fin de la phase ennemie.
 
@@ -101,6 +136,6 @@ Chaque survivant dispose de 1 à 5 fouilles par case intérieure. Le serveur tir
 
 Les haies séparent les jardins de la rue et bloquent la ligne de vue. Un survivant dépense deux actions pour en franchir une. Si aucun survivant ne voit la case d’arrivée, un jet de 1 sur un D6 y fait surgir un Rôdeur. Entrer sur la chaussée inondée J7 coûte deux actions.
 
-Un zombie doit partager la case de sa cible pour mordre. Un survivant peut entrer dans une case occupée. Pour ressortir, le coût normal du passage est multiplié par deux fois le nombre de zombies vivants sur sa case.
+Un robot doit partager la case de sa cible pour frapper. Un survivant peut entrer dans une case occupée. Pour ressortir, le coût normal du passage est multiplié par deux fois le nombre de robots vivants sur sa case.
 
-Les zombies contournent les haies intactes. Ils peuvent emprunter les trouées du quartier pour entrer dans les jardins.
+Le Rôdeur et le Titan contournent les haies intactes. Ils peuvent emprunter les trouées du quartier pour entrer dans les jardins.

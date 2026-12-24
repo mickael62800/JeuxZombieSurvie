@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import type { AttackZone, CombatRoll, GameState } from '../../../../../packages/protocol/game'
+import type { Aim, AttackZone, CombatRoll, GameState } from '../../../../../packages/protocol/game'
 import BoardButton from '../atoms/BoardButton.vue'
 import CardArt from '../atoms/CardArt.vue'
 import { survivorAccent } from '../../board/survivors'
+import { aims, robotStates } from '../progression'
 
 const props = defineProps<{ game: GameState; cell: string; zone?: AttackZone; busy: boolean; message: string; result?: CombatRoll }>()
 const emit = defineEmits<{ attack: [destination: string]; close: []; retarget: [] }>()
@@ -13,20 +14,22 @@ const weapon = computed(() => {
   const weapons = props.zone?.weapons ?? []
   return weapons.length === 1 ? weapons[0] : weapons.find(entry => entry.id === selected.value)
 })
+const aim = ref<Aim | ''>('')
+const aimed = computed(() => props.zone?.canAim && weapon.value?.mode === 'ranged' ? aim.value : '')
 const survivor = computed(() => props.game.players[props.game.active - 1])
 const enemies = computed(() => props.game.enemies.filter(enemy => enemy.hp > 0 && enemy.cell === props.cell))
 const hands = { left: 'Main gauche', right: 'Main droite', skill: 'Aptitude' }
 
 function confirmAttack() {
-  if (weapon.value && !props.busy) emit('attack', weapon.value.id + ':' + props.cell)
+  if (weapon.value && !props.busy) emit('attack', weapon.value.id + ':' + props.cell + (aimed.value && ':' + aimed.value))
 }
 onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" class="door-dialog attack-dialog" aria-labelledby="attack-title" @cancel.prevent="!busy && $emit('close')">
+  <dialog ref="dialog" class="door-dialog attack-dialog" aria-labelledby="attack-title" @cancel.prevent="!busy && $emit('close')" @close="$emit('close')">
     <h2 id="attack-title">Attaquer la zone {{ cell }}</h2>
-    <p v-if="zone">Distance {{ zone.range }} · {{ zone.count }} zombie{{ zone.count > 1 ? 's' : '' }}</p>
+    <p v-if="zone">Distance {{ zone.range }} · {{ zone.count }} robot{{ zone.count > 1 ? 's' : '' }}</p>
     <div class="attack-budget" aria-live="polite">
       <span>{{ game.actions }}/{{ game.actionLimit }} actions restantes</span>
       <div class="action-pips" aria-hidden="true">
@@ -55,22 +58,32 @@ onMounted(() => dialog.value?.showModal())
             </span>
           </label>
         </fieldset>
+        <fieldset v-if="zone?.canAim && weapon?.mode === 'ranged'" class="attack-aims" :disabled="busy">
+          <legend>Où viser</legend>
+          <label class="attack-aim"><input v-model="aim" type="radio" name="attack-aim" value="">Tir normal</label>
+          <label v-for="entry in aims" :key="entry.id" class="attack-aim"><input v-model="aim" type="radio" name="attack-aim" :value="entry.id">{{ entry.name }}</label>
+          <small v-if="aimed">Touche à {{ Math.min(6, weapon.hit + 1) }}+. Si tu touches, {{ aims.find(entry => entry.id === aimed)?.effect }} jusqu’à la fin de la manche.</small>
+          <small v-else-if="!survivor.moved">Position stable : bonus de 1 déjà compté, tant que tu ne bouges pas.</small>
+        </fieldset>
       </section>
-      <section aria-label="Zombies dans la zone">
-        <h3>Zombies dans la zone</h3>
+      <section aria-label="Robots dans la zone">
+        <h3>Robots dans la zone</h3>
         <ul class="bag-items">
           <li v-for="(enemy, index) in enemies" :key="index" class="attack-enemy">
-            <CardArt kind="zombies" :id="enemy.kind" />
-            <div><strong>{{ enemy.name }}</strong><small>{{ enemy.hp }}/{{ enemy.maxHp }} PV · Morsure {{ enemy.biteDamage }}</small></div>
+            <CardArt kind="robots" :id="enemy.kind" />
+            <div><strong>{{ enemy.name }}</strong><small>{{ enemy.hp }}/{{ enemy.maxHp }} PV · Dégâts {{ enemy.biteDamage }}</small><small v-for="label in robotStates(enemy)" :key="label" class="robot-state">{{ label }}</small></div>
           </li>
         </ul>
-        <small v-if="enemies.length">Les touches visent les plus faibles en premier.</small>
+        <p v-if="zone?.armoured" class="armour-warning">Titan de face : son blindage retire 1 dégât par touche. {{ zone.canAim ? 'Marque-le, passe derrière ou entre sur sa case.' : 'Passe derrière, entre sur sa case ou demande à la Tireuse de le marquer.' }}</p>
+        <small v-if="enemies.length">Les touches visent le robot marqué, puis les plus faibles.</small>
         <small v-else>La zone est dégagée.</small>
       </section>
     </div>
     <p v-if="weapon?.friendlyFire" class="board-action-risk">Risque allié sur cette zone · 1 sur 6</p>
     <p v-if="result" class="attack-result" aria-live="polite">
       Dernière attaque · {{ result.damage }} dégât{{ result.damage > 1 ? 's' : '' }} · {{ result.eliminated ?? 0 }} éliminé{{ (result.eliminated ?? 0) > 1 ? 's' : '' }}
+      <template v-if="result.armour"> · blindage touché {{ result.armour }} fois</template>
+      <template v-if="result.aim"> · {{ aims.find(entry => entry.id === result?.aim)?.name }} : touché</template>
       <template v-if="result.friendlyFire"> · Joueur {{ result.friendlyFire.player }} −{{ result.friendlyFire.damage }} PV</template>
     </p>
     <p v-if="!game.actions">Aucune action restante.</p>
@@ -98,6 +111,13 @@ onMounted(() => dialog.value?.showModal())
 .attack-option .card-art,.attack-enemy .card-art{width:38px;flex:none}
 .attack-weapons{margin:12px 0 0;padding:0;border:0;display:grid;gap:6px}
 .attack-weapons legend{margin-bottom:6px}
+.attack-aims{margin:12px 0 0;padding:0;border:0;display:flex;flex-wrap:wrap;gap:6px}
+.attack-aims legend{margin-bottom:6px}
+.attack-aims small{flex-basis:100%;margin:2px 0 0}
+.attack-aim{display:flex;align-items:center;gap:5px;padding:6px 10px;border:1px solid #506362;border-radius:7px;font-size:.84rem}
+.attack-aim:has(input:checked){border-color:#f1ad57;background:#342e26}
+.robot-state{display:inline-block;margin-right:6px;color:#ffb59c}
+.armour-warning{margin:8px 0;padding:8px 10px;border-radius:7px;background:#3a2a22;color:#ffd0b5;font-size:.82rem;line-height:1.4}
 .attack-confirm{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
 @media(max-width:520px){.attack-layout{grid-template-columns:1fr}}
 </style>

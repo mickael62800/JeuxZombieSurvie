@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { district, type Door } from '../board/arcades'
 import type { Cell } from '../board/types'
 import BoardButton from './atoms/BoardButton.vue'
@@ -9,7 +9,6 @@ import AppearanceDialog from './organisms/AppearanceDialog.vue'
 import MissionPanel from './organisms/MissionPanel.vue'
 import PortalPanel from './organisms/PortalPanel.vue'
 import InventoryPanel from './organisms/InventoryPanel.vue'
-import BoardViewport from './organisms/BoardViewport.vue'
 import BoardLegend from './organisms/BoardLegend.vue'
 import BoardActions from './organisms/BoardActions.vue'
 import AttackDialog from './organisms/AttackDialog.vue'
@@ -17,16 +16,33 @@ import CraftDialog from './organisms/CraftDialog.vue'
 import SkillDialog from './organisms/SkillDialog.vue'
 import LootDialog from './organisms/LootDialog.vue'
 import { getGame, sendAction } from '../game-client/session'
-import type { CombatRoll, DoorRoll, GameCommand, GameState, MovementRoll, MoveOption } from '../../../../packages/protocol/game'
+import type { CombatRoll, DoorRoll, GameCommand, GameState, MovementRoll, MoveOption, Special, SpecialId } from '../../../../packages/protocol/game'
 import EnemyStatus from './molecules/EnemyStatus.vue'
 import DoorDialog from './organisms/DoorDialog.vue'
 import TurnFooter from './organisms/TurnFooter.vue'
 import SquadSetup from './organisms/SquadSetup.vue'
+import EndDialog from './organisms/EndDialog.vue'
+import { powerLevels } from './progression'
+import { survivorAccent } from '../board/survivors'
 import BoardLayout from './templates/BoardLayout.vue'
 
-const viewport = ref<InstanceType<typeof BoardViewport>>()
+// La scène 3D arrive à part : le choix de la mission s’affiche sans l’attendre, puis elle se charge en arrière-plan.
+const loadBoard = () => import('./organisms/BoardViewport.vue')
+const BoardViewport = defineAsyncComponent(loadBoard)
+async function preload() {
+  await loadBoard()
+  const { preloadModels } = await import('../scene/models/survivor')
+  preloadModels(['tireuse', 'medecin', 'combattant', 'rodeur', 'rapide', 'titan'])
+}
+const viewport = ref<InstanceType<Awaited<ReturnType<typeof loadBoard>>['default']>>()
 const ready = ref(false)
 const followCamera = ref(true)
+// Le plateau est démonté pendant la préparation : il faut lui renvoyer l’état à chaque nouveau montage.
+watch(viewport, current => { if (!current) ready.value = false })
+function boardReady() {
+  ready.value = true
+  viewport.value?.setFollow(followCamera.value)
+}
 
 function toggleCamera() {
   followCamera.value = !followCamera.value
@@ -34,11 +50,14 @@ function toggleCamera() {
 }
 const state = ref<GameState>()
 const targeting = ref(false)
+/** Action de classe en attente d’une case. */
+const aiming = ref<SpecialId>()
 const attackCell = ref<string>()
 const lastAttack = ref<CombatRoll>()
 const attackZone = computed(() => state.value?.options.targets.find(zone => zone.cell === attackCell.value))
 watch([() => state.value?.phase, () => state.value?.active, () => state.value?.round], () => {
   targeting.value = false
+  aiming.value = undefined
   attackCell.value = undefined
   lastAttack.value = undefined
 })
@@ -99,18 +118,17 @@ function closeCrossing() {
   movementRoll.value = undefined
 }
 const viewed = ref(1)
-const skillLevels = [1, 5, 10, 15]
 const deferredSkill = ref('')
 const activeSurvivor = computed(() => state.value?.players[(state.value?.active ?? 1) - 1])
 const pendingSkill = computed(() => {
   const game = state.value
   const player = activeSurvivor.value
   if (game?.phase !== 'players' || !player) return
-  const tier = skillLevels.findIndex((level, index) => player.level >= level && !player.skills[index])
+  const tier = powerLevels.findIndex((level, index) => player.level >= level && !player.skills[index])
   if (tier < 0) return
   return {
     key: [game.round, game.active, tier].join(':'),
-    level: skillLevels[tier],
+    level: powerLevels[tier],
     cost: tier === 0 ? 0 : 1,
     choices: game.classes[player.classId].skills.slice(tier * 2, tier * 2 + 2)
       .map((skill, index) => ({ ...skill, slot: String(tier * 2 + index + 1) })),
@@ -146,7 +164,7 @@ const canRoll = computed(() => {
 })
 
 function selectDoor(target: Door) {
-  if (appearanceLocked.value || targeting.value) return
+  if (appearanceLocked.value || targeting.value || aiming.value) return
   door.value = target
   roll.value = undefined
   doorPlayer.value = state.value?.active
@@ -159,6 +177,8 @@ const errors: Record<string, string> = {
   not_enough_actions: 'Actions insuffisantes.',
   door_closed: 'Cette porte est fermée. Clique sur la porte pour tenter de l’ouvrir.',
   door_out_of_reach: 'Le survivant actif doit être devant la porte.',
+  special_unavailable: 'Cette action de classe n’est pas possible maintenant.',
+  invalid_target: 'Choisis une case entourée.',
   door_already_open: 'Cette porte est déjà ouverte.',
   search_inside: 'Entre dans un bâtiment pour fouiller.',
   search_exhausted: 'Ce joueur a épuisé ses fouilles dans cette case.',
@@ -179,12 +199,15 @@ const errors: Record<string, string> = {
   recipient_bag_full: 'Le sac du destinataire est plein.',
   invalid_throw: 'Choisis une case visible à deux cases maximum.',
   fire_exists: 'Cette case est déjà en feu.',
+  no_objective: 'Aucun objectif à accomplir sur cette case.',
   unknown_card: 'Cette carte n’est plus dans le sac.',
   invalid_move: 'Choisis une case voisine accessible par la rue ou une porte.',
-  enemy_occupied: 'Cette case est occupée par un zombie.',
+  enemy_occupied: 'Cette case est occupée par un robot.',
   wrong_turn: 'Ce joueur ne peut pas agir pendant ce tour.',
   stale_state: 'La partie a avancé. Choisis de nouveau ton action.',
 }
+
+const errorMessage = computed(() => Object.values(errors).includes(message.value) ? message.value : '')
 
 async function connect() {
   busy.value = true
@@ -198,14 +221,18 @@ async function connect() {
   }
 }
 
+function allowed(type: GameCommand['type'], phase: GameState['phase']) {
+  if (type === 'choose-mission') return phase === 'setup'
+  if (type === 'new-game') return phase === 'won' || phase === 'lost'
+  return phase === (type === 'start-game' ? 'setup' : 'players')
+}
+
 async function act(type: GameCommand['type'], destination = '') {
-  if (!state.value || state.value.phase !== (type === 'start-game' ? 'setup' : 'players') || busy.value || appearanceLocked.value || combatDice.value) return
+  if (!state.value || !allowed(type, state.value.phase) || busy.value || appearanceLocked.value || combatDice.value) return
   busy.value = true
   if (type === 'open-door') roll.value = undefined
   const { active: player, revision } = state.value
-  const command: GameCommand = type === 'move' || type === 'confirm-move' || type === 'cross-barricade' || type === 'open-door' || type === 'attack' || type === 'equip-left' || type === 'equip-right' || type === 'discard' || type === 'mount-left' || type === 'mount-right' || type === 'choose-skill' || type === 'use-skill' || type === 'craft' || type === 'throw-item' || type === 'resolve-loot' || type === 'give-item'
-    ? { type, destination, player, revision }
-    : { type, player, revision }
+  const command = { type, player, revision, ...(destination && { destination }) } as GameCommand
   try {
     const result = await sendAction(command)
     if (result.roll && door.value?.id === destination) roll.value = result.roll
@@ -214,13 +241,17 @@ async function act(type: GameCommand['type'], destination = '') {
       else closeCrossing()
     }
     if (!result.error && type === 'attack') lastAttack.value = result.state?.combat
+    if (!result.error && type === 'new-game') {
+      deferredSkill.value = ''
+      viewed.value = 1
+    }
     if (result.state) state.value = result.state
     if (result.error === 'unknown_game') state.value = undefined
     message.value = result.error
       ? errors[result.error] ?? 'Action indisponible. Réessaie.'
       : type === 'start-game' ? 'Clique sur une case voisine pour te déplacer.'
-      : result.ability ? 'Aptitude utilisée · ' + result.ability
-      : result.objective ? 'Objectif récupéré · ' + result.objective
+      : result.ability ? 'Action jouée · ' + result.ability
+      : result.objective ? 'Objectif rempli · ' + result.objective + ' · 3 niveaux gagnés'
       : result.loot ? (type === 'craft' ? 'Objet fabriqué · ' : 'Carte trouvée · ') + result.state?.catalog[result.loot].name
       : type === 'give-item' ? 'Objet donné au joueur ' + destination.split(':')[1]
       : type === 'throw-item' ? 'Objet lancé sur ' + destination.split(':')[1] : ''
@@ -235,6 +266,15 @@ async function act(type: GameCommand['type'], destination = '') {
 function select(cell: Cell) {
   const game = state.value
   if (!game || game.phase !== 'players' || busy.value || appearanceLocked.value || combatDice.value) return
+  if (aiming.value) {
+    const special = game.options.specials.find(entry => entry.id === aiming.value)
+    if (!special?.targets?.includes(cell.id)) message.value = 'Choisis une case entourée en rouge.'
+    else {
+      aiming.value = undefined
+      void act(special.id, cell.id)
+    }
+    return
+  }
   if (targeting.value) {
     if (game.options.targets.some(zone => zone.cell === cell.id)) {
       attackCell.value = cell.id
@@ -254,6 +294,12 @@ function confirmCrossing() {
   if (crossing.value) void act('confirm-move', crossing.value.cell)
 }
 
+// Les gestes attendent que les fenêtres qui cachent le plateau soient fermées.
+const boardCovered = computed(() => !!(attackCell.value || combatDice.value || reveal.value))
+watch([boardCovered, ready], ([covered, sceneReady]) => {
+  if (sceneReady) viewport.value?.setCovered(covered)
+})
+
 const cameraEnemy = computed(() => {
   const active = displayedActiveEnemy.value
   if (!active || combatDice.value || displayedEnemies.value[active - 1].remaining > 0) return active
@@ -263,11 +309,22 @@ const cameraEnemy = computed(() => {
 watch([state, ready, displayedEnemies, cameraEnemy, arrivalFocus], ([snapshot, sceneReady, enemies, activeEnemy, focusCell]) => {
   if (snapshot && sceneReady) viewport.value?.setState({ ...snapshot, enemies, activeEnemy }, focusCell)
 })
-watch([state, ready, targeting], ([snapshot, sceneReady, aiming]) => {
-  if (sceneReady) viewport.value?.setAttackZones(aiming ? snapshot?.options.targets.map(zone => zone.cell) ?? [] : [], aiming)
+watch([state, ready, targeting, aiming], ([snapshot, sceneReady, attacking, special]) => {
+  if (!sceneReady) return
+  const cells = special ? snapshot?.options.specials.find(entry => entry.id === special)?.targets
+    : attacking ? snapshot?.options.targets.map(zone => zone.cell) : undefined
+  viewport.value?.setAttackZones(cells ?? [], attacking || !!special)
 })
 
+function useSpecial(special: Special) {
+  targeting.value = false
+  if (!special.targets) return void act(special.id, special.destination)
+  aiming.value = aiming.value === special.id ? undefined : special.id
+  message.value = aiming.value ? special.name + ' : clique sur une case entourée en rouge.' : ''
+}
+
 function toggleAttack() {
+  aiming.value = undefined
   targeting.value = !targeting.value
   message.value = targeting.value ? 'Clique sur une zone entourée en rouge pour préparer l’attaque.' : ''
 }
@@ -278,7 +335,10 @@ function closeAttack(chooseAnother = false) {
   targeting.value = chooseAnother && !!state.value?.options.targets.length
   message.value = targeting.value ? 'Clique sur une zone entourée en rouge pour préparer l’attaque.' : ''
 }
-onMounted(connect)
+onMounted(async () => {
+  await connect()
+  if (state.value) setTimeout(() => void preload().catch(() => undefined), 150)
+})
 
 const enemyPhase = computed(() => state.value?.phase === 'enemies')
 const seconds = computed(() => Math.max(0, Math.ceil(((state.value?.enemyDueAt ?? 0) - clock.value) / 1000)))
@@ -295,7 +355,9 @@ watch(enemyPhase, (active, _, onCleanup) => {
       const next = await getGame()
       if (disposed) return
       if (next.revision !== state.value?.revision || next.phase !== state.value?.phase) {
-        if (next.phase === 'players') message.value = 'Les zombies ont joué. Nouvelle manche.'
+        const blast = next.blasts.find(entry => entry.sequence > (state.value?.revision ?? 0))
+        if (blast) message.value = 'Le réacteur d’un Titan a explosé en ' + blast.cell + '.' + blast.victims.map(({ player, damage }) => ' Joueur ' + player + ' : −' + damage + ' PV.').join('')
+        else if (next.phase === 'players') message.value = 'Les robots ont joué. Nouvelle manche.'
         else message.value = ''
         state.value = next
       }
@@ -320,27 +382,33 @@ const turn = computed(() => state.value && {
   ended: state.value.phase === 'won' || state.value.phase === 'lost',
   actions: state.value.actions,
   actionLimit: state.value.actionLimit,
-  playerCount: state.value.players.length,
+  players: state.value.players.map(player => ({ ...player, name: state.value!.classes[player.classId].name })),
 })
 
+const endSeen = ref(false)
+watch(() => state.value?.phase, phase => { if (phase !== 'won' && phase !== 'lost') endSeen.value = false })
+const ended = computed(() => (state.value?.phase === 'won' || state.value?.phase === 'lost') && !endSeen.value && !combatDice.value && !appearanceLocked.value)
+
 const legend = computed(() => [
-  { label: 'Survivants', kind: 'survivor' as const, count: district.figurines.filter(piece => piece.kind === 'survivor').length },
-  { label: 'Zombies', kind: 'robot' as const, count: displayedEnemies.value.filter(enemy => enemy.hp > 0).length },
-  { label: 'Sortie', kind: 'exit' as const },
+  { label: 'Survivants', kind: 'survivor' as const, count: state.value?.players.filter(player => player.hp > 0).length },
+  { label: 'Robots', kind: 'robot' as const, count: displayedEnemies.value.filter(enemy => enemy.hp > 0).length },
+  ...(state.value?.mission.exit ? [{ label: 'Sortie', kind: 'exit' as const }] : []),
 ])
 </script>
 
 <template>
-  <SquadSetup v-if="state?.phase === 'setup'" :game="state" :busy="busy" :message="message" @start="act('start-game')" />
+  <SquadSetup v-if="state?.phase === 'setup'" :game="state" :busy="busy" :message="message"
+    @start="act('start-game')" @mission="act('choose-mission', $event)" />
   <BoardLayout v-else>
     <template #scene>
       <BoardViewport
+        v-if="state"
         ref="viewport"
-        :targeting="targeting"
+        :targeting="targeting || !!aiming"
         :label="'Plateau 3D de la ' + district.title"
         @select="select"
         @door="selectDoor"
-        @ready="ready = true"
+        @ready="boardReady"
       />
     </template>
     <template #heading>
@@ -356,26 +424,26 @@ const legend = computed(() => [
       </BoardLegend>
     </template>
     <template v-if="state?.phase === 'players'" #actions>
-      <BoardActions :key="state.active" :options="state.options" :busy="busy || appearanceLocked || !!combatDice"
-        :skills="learnedSkills" :actions="state.actions" :pending-skill="!!pendingSkill" :targeting="targeting"
-        @search="act('search')" @attack="toggleAttack" @craft="crafting = true"
+      <BoardActions :key="state.active" :style="survivorAccent(state.active)" :options="state.options" :busy="busy || appearanceLocked || !!combatDice"
+        :skills="learnedSkills" :actions="state.actions" :pending-skill="!!pendingSkill" :targeting="targeting" :aiming="aiming" :rage="activeSurvivor?.rage"
+        @special="useSpecial" @search="act('search')" @interact="act('interact')" @attack="toggleAttack" @craft="crafting = true"
         @choose-skill="deferredSkill = ''" @use-skill="act('use-skill', $event)" />
     </template>
     <template v-if="state" #portals>
-      <PortalPanel :portals="state.portals" :threat="state.options.threat" :noises="state.noises" :fires="state.fires" :latest="appearanceLocked ? [] : state.appearance?.cards ?? []">
+      <PortalPanel :portals="state.portals" :threat="state.options.threat" :noises="state.noises" :fires="state.fires" :network="state.network" :relays="state.options.relays" :latest="appearanceLocked ? [] : state.appearance?.cards ?? []">
         <template #mission>
-          <MissionPanel :mission="state.mission" :won="state.phase === 'won'" />
+          <MissionPanel :mission="state.mission" :round="state.round" :won="state.phase === 'won'" />
         </template>
       </PortalPanel>
     </template>
     <template v-if="state" #inventory>
-      <InventoryPanel :game="state" :viewed="viewed" :busy="busy || appearanceLocked || !!combatDice" @view="viewed = $event" @action="act" />
+      <InventoryPanel :game="state" :viewed="viewed" :busy="busy || appearanceLocked || !!combatDice" @view="viewed = $event" @action="act" @choose-skill="deferredSkill = ''" />
     </template>
     <template #controls>
-      <TurnFooter :turn="turn" :busy="busy || appearanceLocked || !!combatDice" :message="state?.phase === 'won' ? 'Victoire · Les survivants ont évacué le quartier.' : state?.phase === 'lost' ? 'Défaite · Les survivants sont hors combat.' : message" @end="act('end-turn')" @reconnect="connect">
+      <TurnFooter :turn="turn" :busy="busy || appearanceLocked || !!combatDice" :message="state?.phase === 'won' ? 'Mission réussie.' : state?.phase === 'lost' ? 'L’équipe est hors combat.' : message" @end="act('end-turn')" @reconnect="connect" @restart="act('new-game')" @view="viewed = $event">
         <template v-if="state" #enemies>
           <EnemyStatus
-            :enemies="displayedEnemies" :running="enemyPhase" :active="displayedActiveEnemy"
+            :enemies="displayedEnemies" :sheets="state.robots" :running="enemyPhase" :active="displayedActiveEnemy"
             :seconds="seconds" :intro="state.enemyIntro" :last-moved="state.enemyMoved" :intent="state.enemyIntent"
           />
         </template>
@@ -392,8 +460,9 @@ const legend = computed(() => [
   <SkillDialog v-if="pendingSkill && pendingSkill.key !== deferredSkill && !state?.pendingLoot && !crafting && !appearanceLocked && !combatDice && !crossing && !door && !attackCell"
     :key="pendingSkill.key" :level="pendingSkill.level" :cost="pendingSkill.cost" :choices="pendingSkill.choices"
     :player="state?.active ?? 1" :class-id="activeSurvivor?.classId ?? false"
-    :class-name="activeSurvivor ? state?.classes[activeSurvivor.classId].name : undefined" :busy="busy" :message="message"
+    :class-name="activeSurvivor ? state?.classes[activeSurvivor.classId].name : undefined" :busy="busy" :message="errorMessage"
     @choose="act('choose-skill', $event)" @defer="deferredSkill = pendingSkill.key" />
+  <EndDialog v-if="ended && state" :game="state" :busy="busy" @restart="act('new-game')" @close="endSeen = true" />
   <CombatDiceDialog v-if="combatDice && !reveal" :key="combatDice.sequence" :roll="combatDice" />
   <MoveDialog
     v-if="crossing" :move="crossing" :actions="state?.actions ?? 0" :busy="busy" :roll="movementRoll"
@@ -401,7 +470,7 @@ const legend = computed(() => [
   />
   <AppearanceDialog v-if="reveal && state" :portals="state.portals" :appearance="reveal" :now="clock" />
   <DoorDialog
-    v-if="door" :door="door" :can-roll="canRoll" :busy="busy || appearanceLocked || !!combatDice" :roll="roll" :message="message"
+    v-if="door" :door="door" :forced="activeSurvivor?.classId === 'brawler'" :can-roll="canRoll" :busy="busy || appearanceLocked || !!combatDice" :roll="roll" :message="message"
     @close="door = undefined" @launch="canRoll && act('open-door', door.id)"
   />
 </template>
