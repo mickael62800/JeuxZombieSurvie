@@ -8,15 +8,16 @@ function perception.can_cross(state, doors, from, to)
   return true
 end
 
-function perception.has_hedge(edges, from, to)
+--- Haie, crête de dune ou rempart : tout ce qui bouche la vue entre deux cases voisines.
+function perception.screened(edges, from, to)
   local obstacle = edges[from] and edges[from][to]
-  return obstacle and obstacle.kind == "hedge"
+  return obstacle ~= nil and obstacle.kind ~= "barricade"
 end
 
 local function open_edge(state, neighbors, doors, edges, from, to)
   if not from or not to then return false end
   if from == to then return true end
-  if perception.has_hedge(edges, from, to) then return false end
+  if perception.screened(edges, from, to) then return false end
   for _, adjacent in ipairs(neighbors[from]) do
     if adjacent == to then return perception.can_cross(state, doors, from, to) end
   end
@@ -64,6 +65,9 @@ local function trace(state, neighbors, doors, geometry, origin, destination, all
   return range, first
 end
 
+-- Dehors, une tempête de sable ne laisse voir qu’à deux cases.
+local storm_sight = 2
+
 function perception.sight(state, neighbors, doors, geometry, from, to)
   if from == to then return 0 end
   local origins, destinations = geometry.cells[from], geometry.cells[to]
@@ -78,6 +82,8 @@ function perception.sight(state, neighbors, doors, geometry, from, to)
       end
     end
   end
+  if closest and closest > storm_sight and state.storm and state.storm.active
+    and not (geometry.interiors[from] and geometry.interiors[to]) then return end
   return closest, first
 end
 

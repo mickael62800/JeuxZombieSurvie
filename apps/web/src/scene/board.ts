@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { GameState } from '../../../../packages/protocol/game'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
-import { boardCenter, buildTiles, district, type Door } from '../board/arcades'
+import { boardCenter, type Door, grid, plan } from '../board/maps'
 import { enemyAppearance } from '../board/enemies'
 import { survivorColor } from '../board/survivors'
 import type { BoardTile, Cell } from '../board/types'
@@ -11,6 +11,7 @@ import { createTileTargets } from './ground'
 import { createLighting } from './lighting'
 import { createRendering } from './rendering'
 import { createScenery } from './scenery'
+import { createRelief } from './scenery/relief'
 import type { SurfaceSheet } from './scenery/surfaces'
 import { createTactics } from './tactics'
 import { createFigurine } from './models/figurine'
@@ -25,7 +26,7 @@ export function createBoard(host: HTMLElement, sheet: SurfaceSheet, onSelect: (c
   host.append(renderer.domElement)
 
   const scene = new T.Scene()
-  const { cellScale, columns, rows } = district
+  const { cellScale, columns, rows } = grid
   const board = new T.Group()
   board.scale.set(cellScale, 1, cellScale)
   scene.add(board)
@@ -45,11 +46,12 @@ export function createBoard(host: HTMLElement, sheet: SurfaceSheet, onSelect: (c
   const lighting = createLighting(renderer, scene)
   const rendering = createRendering(renderer, scene, camera, lighting.setShadowSize)
 
-  const factory = createMeshFactory(board)
-  const tiles = buildTiles()
+  const tiles = plan.buildTiles()
+  const heightAt = createRelief(tiles)
+  const factory = createMeshFactory(board, heightAt)
   const tileById = new Map(tiles.map(tile => [tile.cell.id, tile]))
   const tileByMesh = createTileTargets(board, tiles)
-  const scenery = createScenery(scene, tiles, sheet)
+  const scenery = createScenery(scene, tiles, sheet, heightAt)
   const { doors } = scenery
   const tactics = createTactics(factory, board, tileById)
   const doorByMesh = new Map<T.Object3D, Door>(doors.map(({ panel, door }) => [panel, door]))
@@ -64,7 +66,7 @@ export function createBoard(host: HTMLElement, sheet: SurfaceSheet, onSelect: (c
     return { piece, target: piece.position.clone() }
   }
 
-  const pieces = district.figurines.map(({ kind, x, z }, index) => placeFigurine(kind, x, z, 1, survivorColor(index + 1)))
+  const pieces = [1, 2, 3].map(player => placeFigurine('survivor', plan.start.x, plan.start.z, 1, survivorColor(player)))
   // Le premier enfant d’un pion est son socle, gardé pour la couleur du joueur.
   const survivors = [{ file: 'tireuse', weaponName: 'Fusil' }, { file: 'medecin' }, { file: 'combattant' }]
     .map(({ file, weaponName }, index) => createSurvivor(pieces[index].piece, pieces[index].piece.children.slice(1), file, { weaponName, prepare: rendering.prepare }))
@@ -192,7 +194,7 @@ export function createBoard(host: HTMLElement, sheet: SurfaceSheet, onSelect: (c
   const activeRing = factory.ring(.41, .49, 0xf1b95c, 0, .06, 0, pieces[0].piece)
   activeRing.visible = false
 
-  const highlight = factory.signal(new T.PlaneGeometry(1, 1), 0xf1b95c, 0, .116, 0)
+  const highlight = factory.signal(heightAt ? new T.PlaneGeometry(1, 1, 16, 16) : new T.PlaneGeometry(1, 1), 0xf1b95c, 0, .116, 0)
   highlight.material = new T.MeshBasicMaterial({ color: 0xf1b95c, transparent: true, opacity: .3, depthWrite: false })
   highlight.visible = false
   const ray = new T.Raycaster()
@@ -240,6 +242,7 @@ export function createBoard(host: HTMLElement, sheet: SurfaceSheet, onSelect: (c
     highlight.position.set(tile.x, .116, tile.z)
     const size = tile.span - .03
     highlight.scale.set(size, size, 1)
+    factory.drape(highlight.geometry, tile.x, tile.z, size)
     highlight.visible = !targeting
     onSelect(tile.cell)
   }
@@ -289,6 +292,7 @@ export function createBoard(host: HTMLElement, sheet: SurfaceSheet, onSelect: (c
       robot.update(delta, target)
       if (previous && previous.enemies[index - previous.players.length]?.hp <= 0) piece.visible = robot.isFalling()
     }
+    if (heightAt) for (const { piece: { position } } of pieces) position.y = .07 + heightAt(position.x, position.z)
     updateCamera(delta)
     for (const [index, { piece }] of pieces.entries()) {
       const { x, z } = piece.position
@@ -297,7 +301,7 @@ export function createBoard(host: HTMLElement, sheet: SurfaceSheet, onSelect: (c
       figure?.setNear(near)
     }
     const visible = pieces.filter(({ piece }) => piece.visible)
-    visible.forEach(({ piece: { position } }, index) => figures[index] = (figures[index] ?? new T.Vector3()).set(position.x * cellScale, 1.1, position.z * cellScale))
+    visible.forEach(({ piece: { position } }, index) => figures[index] = (figures[index] ?? new T.Vector3()).set(position.x * cellScale, position.y + 1.03, position.z * cellScale))
     figures.length = visible.length
     tactics.update(delta)
     scenery.update(delta, camera, controls.target, figures)
@@ -364,6 +368,7 @@ export function createBoard(host: HTMLElement, sheet: SurfaceSheet, onSelect: (c
     setAttackZones,
     setCovered: (value: boolean) => [...survivors, ...robots.values()].forEach(figure => figure.setCovered(value)),
     setState(state: GameState, focusCell?: string) {
+      rendering.setStorm(!!state.storm?.active)
       updateFireMarkers(state)
       scenery.setBroken(state.broken)
       tactics.setState(state)

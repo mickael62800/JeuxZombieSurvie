@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { Assembly, Look } from '../scenery/shapes'
 import type { Random } from '../scenery/random'
+import { theme } from '../scenery/theme'
 import { cell, type Stage } from '../scenery/stage'
 
 const greens = [0x3b4a30, 0x4b5b37, 0x5d6c42, 0x71794c, 0x878560]
@@ -113,7 +114,7 @@ export function drawIvy(stage: Stage, random: Random, x: number, reach: number, 
     const up = random() * height * (1 - Math.abs(offset / reach) * .75)
     const over = up > height * .93
     const facing = new T.Vector3(random.range(-.4, .4), over ? 1 : .4, over ? .1 : 1).normalize()
-    leaf(stage.leaves, random, new T.Vector3(x + offset, up, z + (over ? -random() * .25 : random() * .06)), facing, random.range(.09, .16), random.pick(greens), .03)
+    leaf(stage.leaves, random, new T.Vector3(x + offset, up, z + (over ? -random() * .25 : random() * .06)), facing, random.range(.09, .16), random.pick(theme().climbers), .03)
   }
 }
 

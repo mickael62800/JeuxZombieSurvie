@@ -1,4 +1,4 @@
-import { barricades } from '../../board/arcades'
+import { plan } from '../../board/maps'
 import type { BoardTile } from '../../board/types'
 import { createRandom } from '../scenery/random'
 import { createAssembly, looks } from '../scenery/shapes'
@@ -10,7 +10,7 @@ export function drawBarricades(stage: Stage, tileById: Map<string, BoardTile>) {
   const wood = 0x6b4a32
   const charred = 0x352a24
   const shared = stage.props
-  const result = barricades.flatMap(barricade => {
+  const result = plan.barricades.flatMap(barricade => {
     const from = tileById.get(barricade.from)
     const to = tileById.get(barricade.to)
     if (!from || !to) return []

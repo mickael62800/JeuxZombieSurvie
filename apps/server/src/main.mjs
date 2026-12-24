@@ -1,8 +1,8 @@
 import { randomInt } from 'node:crypto'
-import { buildDoors, buildHedges, buildTiles, portalDefinitions, teamSpawn, barricades } from '../../web/src/board/arcades.ts'
+import { plans } from '../../web/src/board/maps.ts'
 import { readFile } from 'node:fs/promises'
 import { LuaFactory } from 'wasmoon'
-import { createNeighbors, createSightGeometry } from './adapters/primary/transport/board.mjs'
+import { createBoard } from './adapters/primary/transport/board.mjs'
 import { createGameServer } from './adapters/primary/transport/http.mjs'
 
 const lua = await new LuaFactory().createEngine({ enableProxy: false })
@@ -20,29 +20,7 @@ const [rules, application, cards, combat, portals, mission, progression, percept
   readLua('./core/domain/robots.lua'),
   readLua('./core/domain/specials.lua'),
 ])
-const neighbors = createNeighbors()
-const tiles = buildTiles()
-const edges = {}
-const water = Object.fromEntries(tiles.filter(tile => tile.surface === 'water').map(tile => [tile.cell.id, true]))
-const passages = [
-  ...barricades.map(edge => ({ ...edge, kind: 'barricade' })),
-  ...buildHedges(tiles).map(edge => ({ ...edge, cost: 2, kind: 'hedge' })),
-]
-for (const { from, to, cost, kind } of passages) {
-  if (!neighbors[from]?.includes(to)) throw new Error('Obstacle hors passage : ' + from + ' / ' + to)
-  const fromEdges = edges[from] ??= {}
-  const toEdges = edges[to] ??= {}
-  fromEdges[to] = toEdges[from] = { kind, cost }
-}
-lua.global.set('board_neighbors', neighbors)
-lua.global.set('board_doors', Object.fromEntries(buildDoors().map(door => [door.id, door])))
-lua.global.set('board_terrain', { edges, water })
-lua.global.set('board_geometry', { ...createSightGeometry(), edges })
-lua.global.set('board_interiors', Object.fromEntries(
-  tiles.filter(tile => tile.surface === 'interior').map(tile => [tile.cell.id, true]),
-))
-lua.global.set('board_portals', portalDefinitions)
-lua.global.set('team_spawn', teamSpawn)
+lua.global.set('game_boards', Object.fromEntries(Object.entries(plans).map(([id, plan]) => [id, createBoard(plan)])))
 lua.global.set('game_random', maximum => randomInt(1, maximum + 1))
 const loadModule = source => 'function(...)\n' + source + '\nend'
 await lua.doString(
@@ -56,7 +34,7 @@ await lua.doString(
   + 'local specials = (' + loadModule(specials) + ')(perception, robots, progression)\n'
   + 'local classes = (' + loadModule(classes) + ')()\n'
   + 'local rules = (' + loadModule(rules) + ')(cards, combat, portals, mission, progression, perception, classes, robots, specials)\n'
-  + 'local setup = ' + loadModule(application) + '\nlocal board = { neighbors = board_neighbors, doors = board_doors, interiors = board_interiors, terrain = board_terrain, geometry = board_geometry }\nsetup(rules, board, board_portals, team_spawn, game_random)',
+  + 'local setup = ' + loadModule(application) + '\nsetup(rules, game_boards, game_random)',
 )
 const play = lua.global.get('play_action')
 const advance = lua.global.get('advance_enemies')

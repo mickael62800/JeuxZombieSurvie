@@ -21,8 +21,13 @@ export type BoardTile = {
   x: number
   z: number
   span: 1 | 2
-  surface: 'road' | 'water' | 'exit' | 'garden' | 'interior' | 'plaza'
+  surface: 'road' | 'water' | 'exit' | 'garden' | 'dune' | 'interior' | 'plaza'
   room?: number
 }
 
 
+
+export type Spot = { x: number; z: number }
+
+/** Obstacle qui bouche la vue entre deux cases : haie, crête de dune ou rempart. */
+export type Screen = { kind: 'hedge' | 'crest' | 'rampart'; from: string; to: string; cost: number; x: number; z: number; width: number; depth: number }

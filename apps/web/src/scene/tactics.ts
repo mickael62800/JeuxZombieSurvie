@@ -35,6 +35,7 @@ function blastMaterial() {
 /** Repères de tactique : liaisons des Rôdeurs, réacteurs instables, alliés à relever et explosions. */
 export function createTactics(factory: MeshFactory, board: T.Group, tileById: Map<string, BoardTile>) {
   const layer = new T.Group()
+  layer.userData.sol = true
   board.add(layer)
   const blasts: { shell: T.Mesh; wave: T.Mesh; material: T.ShaderMaterial; age: number; reach: number }[] = []
   let pulsing: T.Mesh[] = []

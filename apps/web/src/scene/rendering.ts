@@ -7,7 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 /** Dernière passe : rendu des tons, étalonnage chaud/froid, vignettage et grain contre les paliers. */
 const finish = {
   name: 'Finition',
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, toneMappingExposure: { value: 1.14 }, pixel: { value: new T.Vector2(1, 1) }, sharpen: { value: .6 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, toneMappingExposure: { value: 1.14 }, pixel: { value: new T.Vector2(1, 1) }, sharpen: { value: .6 }, storm: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   fragmentShader: /* glsl */`
     #include <common>
@@ -16,7 +16,21 @@ const finish = {
     uniform float time;
     uniform vec2 pixel;
     uniform float sharpen;
+    uniform float storm;
     varying vec2 vUv;
+    float grit(vec2 place) { return fract(sin(dot(place, vec2(127.1, 311.7))) * 43758.5453); }
+    float veil(vec2 place) {
+      vec2 corner = floor(place), inside = smoothstep(0., 1., fract(place));
+      return mix(mix(grit(corner), grit(corner + vec2(1., 0.)), inside.x), mix(grit(corner + vec2(0., 1.)), grit(corner + 1.), inside.x), inside.y);
+    }
+    // Tempête : nappes de sable couchées par le vent, plus denses vers les bords, et filets rapides devant.
+    vec3 blowSand(vec3 color) {
+      vec2 wind = vec2(vUv.x * 2. + vUv.y * .7, vUv.y * 5. - vUv.x * 1.6);
+      float sheets = veil(wind * 1.3 - vec2(time * .9, 0.)) * .6 + veil(wind * vec2(2.4, 3.1) - vec2(time * 1.9, time * .1)) * .4;
+      float threads = smoothstep(.72, .98, veil(wind * vec2(5., 46.) - vec2(time * 9., 0.)));
+      float density = storm * clamp(.1 + sheets * .46 + .32 * smoothstep(.2, .75, length(vUv - .5)), 0., .86);
+      return mix(color, vec3(.62, .42, .25) * (.62 + .6 * sheets), density) + storm * threads * vec3(.16, .115, .07);
+    }
     void main() {
       // Accentuation bornée par les points voisins : les détails ressortent sans liseré clair.
       vec3 color = texture2D(tDiffuse, vUv).rgb;
@@ -24,6 +38,7 @@ const finish = {
       vec3 left = texture2D(tDiffuse, vUv - vec2(pixel.x, 0.)).rgb, right = texture2D(tDiffuse, vUv + vec2(pixel.x, 0.)).rgb;
       vec3 low = min(color, min(min(up, down), min(left, right))), high = max(color, max(max(up, down), max(left, right)));
       color = clamp(color + (color - (up + down + left + right) * .25) * sharpen * 1.6, low * .88, high * 1.1);
+      if (storm > .002) color = blowSand(color);
       float corner = length((vUv - .5) * vec2(1.05, 1.));
       color *= 1. - .42 * smoothstep(.42, .85, corner);
       color = NeutralToneMapping(color);
@@ -85,6 +100,8 @@ export function createRendering(renderer: T.WebGLRenderer, scene: T.Scene, camer
   let elapsed = 0
   let spans: number[] = []
   let frame = 0
+  let stormGoal = 0
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   let drawnAt = 0
 
   function change(next: number) {
@@ -138,6 +155,7 @@ export function createRendering(renderer: T.WebGLRenderer, scene: T.Scene, camer
       renderer.setRenderTarget(current)
       return ready
     },
+    setStorm(blowing: boolean) { stormGoal = blowing ? 1 : 0 },
     resize(width: number, height: number) {
       composer.setSize(width, height)
       last.uniforms.pixel.value.set(1 / (width * screen), 1 / (height * screen))
@@ -156,7 +174,8 @@ export function createRendering(renderer: T.WebGLRenderer, scene: T.Scene, camer
       }
       const { shadows } = qualities[level]
       if (shadows > 1 && ++frame % shadows === 0) renderer.shadowMap.needsUpdate = true
-      last.uniforms.time.value = time
+      last.uniforms.time.value = calm ? 0 : time
+      last.uniforms.storm.value += (stormGoal - last.uniforms.storm.value) * (1 - Math.exp(-delta / 900))
       composer.render(delta / 1000)
     },
     dispose() {

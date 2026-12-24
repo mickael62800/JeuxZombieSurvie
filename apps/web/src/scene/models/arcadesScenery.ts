@@ -1,4 +1,4 @@
-import { barricades, buildDoors, buildingAt, buildHedges, district, isMainStreet, portalDefinitions } from '../../board/arcades'
+import { buildingAt, grid, isMainStreet, plan } from '../../board/maps'
 import type { BoardTile } from '../../board/types'
 import { isStreet, margin, painted, sidewalk } from '../scenery/groundPaint'
 import { createRandom, type Random } from '../scenery/random'
@@ -35,8 +35,8 @@ const containers: [number, number, number, boolean?][] = [[-4.32, -1.5 + .98, 0,
 
 /** Une place libre au coin d’une case de rue, sur le trottoir. */
 function kerbSpots(tiles: BoardTile[]) {
-  const reserved = new Set<string>([...portalDefinitions.map(({ cell: id }) => id), ...barricades.flatMap(({ from, to }) => [from, to])])
-  const doorsteps = new Map(buildDoors().map(door => [door.outside, door]))
+  const reserved = new Set<string>([...plan.portals.map(({ cell: id }) => id), ...plan.barricades.flatMap(({ from, to }) => [from, to])])
+  const doorsteps = new Map(plan.buildDoors().map(door => [door.outside, door]))
   const spots: { x: number; z: number; side: Spot; tile: BoardTile; walled: boolean }[] = []
   for (const tile of tiles) {
     if (tile.surface !== 'road' || reserved.has(tile.cell.id)) continue
@@ -155,8 +155,8 @@ function drawPlaza(stage: Stage, random: Random) {
 function drawOutskirts(stage: Stage, random: Random) {
   const west = painted.x + margin
   const north = painted.z + margin
-  const east = west + district.columns
-  const south = north + district.rows
+  const east = west + grid.columns
+  const south = north + grid.rows
   for (const [kind, x, z, turn, tint] of roadblocks) drawVehicle(stage, random, kind, x, z, turn, tint)
   for (const [x, z] of [[west - .16, 1.82], [west - .16, 6.1], [east + .16, -1.9], [east + .16, 9.1]] as Spot[]) props.drawConcreteBlock(stage, x, z, Math.PI / 2 + random.range(-.12, .12), 1.7)
   for (const [x, z] of [[4.05, north - .16], [10, north - .16], [-2.95, north - .16]] as Spot[]) props.drawConcreteBlock(stage, x, z, random.range(-.12, .12), 1.7)
@@ -168,7 +168,7 @@ function drawOutskirts(stage: Stage, random: Random) {
     const outZ = Math.max(north - z, z - south)
     const away = Math.max(outX, outZ)
     if (away < .3 || isStreet(Math.round(x), Math.round(z)) || roadblocks.some(([, rx, rz]) => Math.hypot(rx - x, rz - z) < 1)) continue
-    if (portalDefinitions.length && (Math.hypot(x - west, z + 2) < 1.3 || Math.hypot(x - east, z - 2) < 1.4 || Math.hypot(x + 4, z - south) < 1.4 || Math.hypot(x - 17, z - south) < 1.4)) continue
+    if (plan.portals.length && (Math.hypot(x - west, z + 2) < 1.3 || Math.hypot(x - east, z - 2) < 1.4 || Math.hypot(x + 4, z - south) < 1.4 || Math.hypot(x - 17, z - south) < 1.4)) continue
     // Au sud et à l’est, devant la caméra, rien de haut.
     const behind = x < west || z < north
     const roll = random()
@@ -220,7 +220,7 @@ function ruin(stage: Stage, random: Random, x: number, z: number) {
 /** Compose tout le décor du quartier à partir du plan, sans toucher aux règles. */
 export function drawArcadesScenery(stage: Stage, tiles: BoardTile[]) {
   const random = createRandom('quartier des Arcades')
-  for (const hedge of buildHedges(tiles)) drawHedge(stage, random, hedge)
+  for (const hedge of plan.buildScreens(tiles)) drawHedge(stage, random, hedge)
   drawStreets(stage, random, tiles)
   for (const tile of tiles) if (tile.surface === 'water') drawFloodedStreet(stage, random, tile)
   drawGardens(stage, random, tiles)

@@ -1,5 +1,6 @@
 import { looks, type Assembly } from '../scenery/shapes'
 import type { Random } from '../scenery/random'
+import { theme } from '../scenery/theme'
 import { setDown, type Stage } from '../scenery/stage'
 import { drawIvy } from './vegetation'
 import { tyre } from './furniture'
@@ -133,7 +134,7 @@ export function drawVehicle(stage: Stage, random: Random, kind: VehicleKind, x: 
     else if (kind === 'épave') {
       car(k, random, tint, { wheels: ['absente', 'pleine', 'pleine', 'absente'], hood: true })
       tyre(k, 1.5, 0, 1.24, true, .4, true)
-      drawIvy(stage, random, -.6, .8, .85, .82)
+      if (theme().paved) drawIvy(stage, random, -.6, .8, .85, .82)
     } else car(k, random, tint, { wheels: ['à plat', 'à plat', 'absente', 'à plat'], hood: true, burnt: true })
     for (let shard = 0; shard < 12; shard++) {
       k.box(.07, .008, .05, 0x8fb0b4, random.range(-1.4, 1.9), .004, random.pick([-1, 1]) * random.range(.9, 1.2), { ry: random() * 3, look: looks.glass, bevel: 0 })

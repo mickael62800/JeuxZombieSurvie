@@ -1,10 +1,12 @@
 import * as T from 'three'
-import { boardCenter, district } from '../board/arcades'
+import { boardCenter, grid } from '../board/maps'
+import { theme } from './scenery/theme'
 
-const { cellScale, columns, rows } = district
+const { cellScale, columns, rows } = grid
 
 /** Ciel de fin de journée, réduit à ce que les surfaces brillantes ont besoin de refléter. */
 function createSkyReflection(renderer: T.WebGLRenderer) {
+  const { horizon, zenith } = theme().light
   const sky = new T.Scene()
   const material = new T.ShaderMaterial({
     side: T.BackSide,
@@ -17,8 +19,8 @@ function createSkyReflection(renderer: T.WebGLRenderer) {
         float height = way.y;
         float west = dot(normalize(way.xz + 1e-4), normalize(vec2(-.82, .57))) * .5 + .5;
         west = clamp(west, 0., 1.);
-        vec3 horizon = mix(vec3(.16, .3, .38), vec3(2.2, .95, .36), pow(west, 3.));
-        vec3 color = mix(horizon, vec3(.13, .22, .31), smoothstep(0., .6, height));
+        vec3 horizon = mix(vec3(${horizon[0]}), vec3(${horizon[1]}), pow(west, 3.));
+        vec3 color = mix(horizon, vec3(${zenith}), smoothstep(0., .6, height));
         color += vec3(1.4, .7, .32) * smoothstep(.35, .0, abs(height - .34 - .07 * sin(way.x * 9. + way.z * 5.))) * pow(west, 2.) * .55;
         color = mix(color, vec3(.05, .045, .04), smoothstep(.02, -.12, height));
         gl_FragColor = vec4(color, 1.);
@@ -38,13 +40,14 @@ function createSkyReflection(renderer: T.WebGLRenderer) {
 export function createLighting(renderer: T.WebGLRenderer, scene: T.Scene) {
   const reflection = createSkyReflection(renderer)
   scene.environment = reflection.texture
-  scene.environmentIntensity = .95
+  const { light } = theme()
+  scene.environmentIntensity = light.reflection
 
-  const sky = new T.HemisphereLight(0x8fbcd0, 0x4c4240, 1.6)
+  const sky = new T.HemisphereLight(light.sky, light.ground, light.fill)
   scene.add(sky)
 
   const middle = new T.Vector3(boardCenter.x, 0, boardCenter.z).multiplyScalar(cellScale)
-  const sun = new T.DirectionalLight(0xffba74, 4.5)
+  const sun = new T.DirectionalLight(light.sun, light.power)
   sun.position.copy(middle).add(new T.Vector3(-46, 47, 32))
   sun.target.position.copy(middle)
   sun.castShadow = true

@@ -1,13 +1,11 @@
-import { buildingAt, buildDoors, buildTiles } from '../../../../../web/src/board/arcades.ts'
-
-export function createNeighbors() {
-  const tiles = buildTiles()
+/** Cases voisines de chaque case d’une carte ; un mur sépare un bâtiment de tout, sauf devant sa porte. */
+function createNeighbors(plan, tiles) {
   const graph = Object.fromEntries(tiles.map(tile => [tile.cell.id, []]))
   const bounds = tile => ({
     left: tile.x - tile.span / 2, right: tile.x + tile.span / 2,
     top: tile.z - tile.span / 2, bottom: tile.z + tile.span / 2,
   })
-  const doors = new Map(buildDoors().map(door => [door.inside, door.outside]))
+  const doors = new Map(plan.buildDoors().map(door => [door.inside, door.outside]))
 
   function connected(first, second) {
     const a = bounds(first)
@@ -16,8 +14,8 @@ export function createNeighbors() {
     const verticalEdge = (a.top === b.bottom || a.bottom === b.top) && a.left < b.right && b.left < a.right
     if (!horizontalEdge && !verticalEdge) return false
 
-    const firstBuilding = buildingAt(first.x, first.z)
-    const secondBuilding = buildingAt(second.x, second.z)
+    const firstBuilding = plan.buildingAt(first.x, first.z)
+    const secondBuilding = plan.buildingAt(second.x, second.z)
     if (firstBuilding === secondBuilding) return true
     if (firstBuilding && secondBuilding) return false
 
@@ -37,10 +35,10 @@ export function createNeighbors() {
 }
 
 
-export function createSightGeometry() {
+function createSightGeometry(tiles) {
   const grid = {}
   const cells = {}
-  for (const tile of buildTiles()) {
+  for (const tile of tiles) {
     const footprint = []
     const inset = (tile.span - 1) / 2
     for (let row = 0; row < tile.span; row++) {
@@ -54,4 +52,30 @@ export function createSightGeometry() {
     cells[tile.cell.id] = footprint
   }
   return { grid, cells }
+}
+
+/** Traduit le plan d’une carte en plateau pour les règles. */
+export function createBoard(plan) {
+  const tiles = plan.buildTiles()
+  const neighbors = createNeighbors(plan, tiles)
+  const cellsOf = surface => Object.fromEntries(tiles.filter(tile => tile.surface === surface).map(tile => [tile.cell.id, true]))
+  const edges = {}
+  const obstacles = [...plan.barricades.map(edge => ({ ...edge, kind: 'barricade' })), ...plan.buildScreens(tiles)]
+  for (const { from, to, cost, kind } of obstacles) {
+    if (!neighbors[from]?.includes(to)) throw new Error('Obstacle hors passage : ' + from + ' / ' + to)
+    const fromEdges = edges[from] ??= {}
+    const toEdges = edges[to] ??= {}
+    fromEdges[to] = toEdges[from] = { kind, cost }
+  }
+  const interiors = cellsOf('interior')
+  return {
+    neighbors,
+    doors: Object.fromEntries(plan.buildDoors().map(door => [door.id, door])),
+    interiors,
+    terrain: { edges, water: cellsOf('water'), sand: cellsOf('dune') },
+    geometry: { ...createSightGeometry(tiles), edges, interiors },
+    portals: plan.portals,
+    spawn: plan.spawn,
+    storm: plan.storm,
+  }
 }

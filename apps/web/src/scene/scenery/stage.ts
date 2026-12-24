@@ -1,9 +1,9 @@
-import { district } from '../../board/arcades'
+import { grid } from '../../board/maps'
 import type { Footprint } from './groundPaint'
 import { createAssembly, type Assembly, type Place } from './shapes'
 import { createGlowAssembly, type GlowAssembly } from './glows'
 
-export const cell = district.cellScale
+export const cell = grid.cellScale
 
 export type LightSource = { x: number; y: number; z: number; color: number; power: number; phase: number; reach?: number }
 export type SignPlan = { text: string; x: number; y: number; z: number; width: number; height: number; tint: number; phase: number }

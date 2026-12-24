@@ -1,30 +1,33 @@
 import * as T from 'three'
-import { buildDoors, district, portalDefinitions } from '../board/arcades'
+import { grid, type MapId, plan } from '../board/maps'
 import type { BoardTile } from '../board/types'
 import { createGround } from './ground'
 import { drawArcadesScenery } from './models/arcadesScenery'
+import { drawDesertScenery } from './models/desertScenery'
 import { drawBarricades } from './models/barricade'
 import { drawBuildings } from './models/building'
 import { createDoor } from './models/door'
 import { dressFigures } from './models/figureFinish'
 import { createExit, createHoldBeacon, createPortal, type HoldState } from './models/portal'
-import { createSceneryMaterial, createSharedUniforms, maxFigures, surroundColor } from './scenery/materials'
+import { createSceneryMaterial, createSharedUniforms, maxFigures } from './scenery/materials'
 import { createNoise, createNoiseTexture } from './scenery/noise'
 import { createParticles, type Flame } from './scenery/particles'
 import { createSigns } from './scenery/signs'
+import { theme } from './scenery/theme'
 import { cell, createStage, type LightSource } from './scenery/stage'
+import type { HeightAt } from './scenery/relief'
 import type { SurfaceSheet } from './scenery/surfaces'
 
 /** Lampes réelles, prêtées aux sources les plus proches de la vue ; les autres n’ont que leur halo peint. */
 const lampCount = 6
 const flamesPerFire = 7
 /** Côté des morceaux de décor, en unités du monde. */
-const chunkSize = 8 * district.cellScale
+const chunkSize = 8 * grid.cellScale
 const fireCapacity = 10
 
 /** Construit le décor et l’anime. Les cases, les règles et les clics restent l’affaire de `board.ts`. */
-export function createScenery(scene: T.Scene, tiles: BoardTile[], sheet: SurfaceSheet) {
-  scene.background = new T.Color(surroundColor)
+export function createScenery(scene: T.Scene, tiles: BoardTile[], sheet: SurfaceSheet, heightAt?: HeightAt) {
+  scene.background = new T.Color(theme().surround)
   const noise = createNoise()
   const noiseTexture = createNoiseTexture(noise)
   const shared = createSharedUniforms(noiseTexture, sheet)
@@ -35,13 +38,16 @@ export function createScenery(scene: T.Scene, tiles: BoardTile[], sheet: Surface
   drawBuildings(stage)
   const barricades = drawBarricades(stage, tileById)
   const columns = tiles.map(tile => tile.x)
-  const bounds = { west: Math.min(...columns), east: Math.min(...columns) + district.columns - 1 }
-  const portals = new Map(portalDefinitions.map(({ cell: id }) => [id, createPortal(stage, scene, shared, tileById.get(id)!, bounds)]))
+  const bounds = { west: Math.min(...columns), east: Math.min(...columns) + grid.columns - 1 }
+  const portals = new Map(plan.portals.map(({ cell: id }) => [id, createPortal(stage, scene, shared, tileById.get(id)!, bounds)]))
   const exit = createExit(stage, scene, shared, tiles.find(tile => tile.surface === 'exit')!)
   const showHold = createHoldBeacon(scene, shared)
-  drawArcadesScenery(stage, tiles)
+  const drawScenery: Record<MapId, typeof drawArcadesScenery> = { arcades: drawArcadesScenery, sables: drawDesertScenery }
+  drawScenery[plan.id as MapId](stage, tiles)
+  const rise = (x: number, z: number) => heightAt?.(x / cell, z / cell) ?? 0
+  if (heightAt) for (const assembly of [stage.props, stage.walls, stage.leaves, stage.grass]) assembly.lift(rise)
 
-  const ground = createGround(tiles, noise, sheet, shared, stage.footprints, stage.scorches)
+  const ground = createGround(tiles, noise, sheet, shared, stage.footprints, stage.scorches, heightAt)
   scene.add(ground.group)
   const materials = {
     prop: createSceneryMaterial('prop', shared), wall: createSceneryMaterial('wall', shared), leaf: createSceneryMaterial('leaf', shared),
@@ -66,11 +72,11 @@ export function createScenery(scene: T.Scene, tiles: BoardTile[], sheet: Surface
   const signs = createSigns(stage.signs, shared)
   scene.add(signs.mesh, stage.glows.build(shared))
 
-  const particles = createParticles(shared, stage.flames.length + barriers.flatMap(({ flames }) => flames).length + fireCapacity * flamesPerFire + portalDefinitions.length)
+  const particles = createParticles(shared, stage.flames.length + barriers.flatMap(({ flames }) => flames).length + fireCapacity * flamesPerFire + plan.portals.length)
   particles.setFlames([...stage.flames, ...barriers.flatMap(({ flames }) => flames)])
   scene.add(particles.mesh)
 
-  const doors = buildDoors().map(door => ({ door, ...createDoor(scene, materials.prop, door) }))
+  const doors = plan.buildDoors().map(door => ({ door, ...createDoor(scene, materials.prop, door) }))
 
   const lamps = Array.from({ length: lampCount }, () => {
     const lamp = new T.PointLight(0xffffff, 0, 8.5, 1.7)
@@ -153,11 +159,12 @@ export function createScenery(scene: T.Scene, tiles: BoardTile[], sheet: Surface
         const tile = tileById.get(id)
         if (!tile) continue
         const [x, z] = [tile.x * cell, tile.z * cell]
-        fires.push({ x, y: 1.5, z, color: 0xffa066, power: 4.2, phase: -1, reach: 4.4 })
+        fires.push({ x, y: 1.5 + rise(x, z), z, color: 0xffa066, power: 4.2, phase: -1, reach: 4.4 })
         for (let index = 0; index < flamesPerFire; index++) {
           const angle = index / flamesPerFire * Math.PI * 2 + .4
           const reach = (.86 + index % 2 * .13) * tile.span ** .5
-          flames.push({ x: x + Math.cos(angle) * reach, y: .1, z: z + Math.sin(angle) * reach, size: Math.sin(angle) > .2 ? .42 : .9 })
+          const [px, pz] = [x + Math.cos(angle) * reach, z + Math.sin(angle) * reach]
+          flames.push({ x: px, y: .1 + rise(px, pz), z: pz, size: Math.sin(angle) > .2 ? .42 : .9 })
         }
       }
       fireFlames = flames

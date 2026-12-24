@@ -49,7 +49,8 @@ export type Appearance = {
   cardDuration: number
 }
 
-export type MissionSummary = { id: string; name: string; difficulty: 1 | 2 | 3; summary: string; briefing: string }
+export type MapId = 'arcades' | 'sables'
+export type MissionSummary = { id: string; map: MapId; name: string; difficulty: 1 | 2 | 3; summary: string; briefing: string }
 export type MissionObject = {
   name: string; building: string; cell: string; found: boolean
   action: 'search' | 'interact'; verb: string; steps: number; progress: number; requires?: number
@@ -57,6 +58,7 @@ export type MissionObject = {
 
 export type MissionState = {
   id: string
+  map: MapId
   name: string
   briefing: string
   difficulty: 1 | 2 | 3
@@ -77,12 +79,15 @@ export type MoveOption = {
   cell: string
   cost: number
   enemies: number
-  obstacle?: 'hedge' | 'barricade'
+  obstacle?: 'hedge' | 'crest' | 'rampart' | 'barricade'
   water: boolean
   ambush: boolean
 }
 
 export type GameState = {
+  map: MapId
+  /** Tempête de sable : en cours, ou dans combien de manches. Absente des cartes sans désert. */
+  storm?: { active: boolean; rounds: number }
   mission: MissionState
   missions: MissionSummary[]
   round: number

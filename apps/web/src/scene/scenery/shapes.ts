@@ -23,7 +23,7 @@ export const looks = {
 /** Pièces reconnues à leur teinte, quand le dessin ne précise pas leur matière. */
 const byTint = new Map<number, Stuff>([
   ...[0x6e4f35, 0x4d3828, 0x6e4a30, 0x6b4a32, 0x352a24, 0x5c412c, 0x583a28, 0x75523a, 0x6e5a34, 0x5e4230, 0x4a3326, 0x7a573b, 0x6b4a34, 0x7a5e41].map(tint => [tint, 'bois'] as const),
-  ...[0x3f6f70, 0x4a7c7c, 0x4f8081, 0x7a7565].map(tint => [tint, 'bois peint'] as const),
+  ...[0x3f6f70, 0x4a7c7c, 0x4f8081, 0x7a7565, 0x2b6f86, 0x357f95, 0x3f8ba0].map(tint => [tint, 'bois peint'] as const),
   ...[0x5b4635, 0x6d6355].map(tint => [tint, 'écorce'] as const),
   ...[0xa39c8b, 0x567f7e, 0xb0a996, 0x4e6a73, 0x7a4b45, 0x7e7564, 0x77705a, 0x85846f, 0x8b8a7c].map(tint => [tint, 'tissu'] as const),
   ...[0x5a3f34, 0x2f2622].map(tint => [tint, 'cuir'] as const),
@@ -296,6 +296,10 @@ export function createAssembly() {
     },
     get triangles() { return indices / 3 },
     build: () => gather(pieces.map((_, piece) => piece)),
+    /** Pose tout l’assemblage sur un relief : chaque sommet monte de la hauteur du sol sous lui. */
+    lift(heightAt: (x: number, z: number) => number) {
+      for (let at = 0; at < vertices * 3; at += 3) position[at + 1] += heightAt(position[at], position[at + 2])
+    },
     /** Même assemblage découpé en carrés de `size` : ceux qui sont hors de la vue ou de la lumière ne sont pas dessinés. */
     buildChunks(size: number) {
       const chunks = new Map<string, number[]>()

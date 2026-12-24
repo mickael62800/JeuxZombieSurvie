@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
-import { district, type Door } from '../board/arcades'
+import { type Door, plans, usePlan } from '../board/maps'
 import type { Cell } from '../board/types'
 import BoardButton from './atoms/BoardButton.vue'
 import CombatDiceDialog from './organisms/CombatDiceDialog.vue'
@@ -32,7 +32,7 @@ const BoardViewport = defineAsyncComponent(loadBoard)
 async function preload() {
   await loadBoard()
   const [{ preloadModels }, { prepareSurfaces }] = await Promise.all([import('../scene/models/survivor'), import('../scene/scenery/surfaces')])
-  if (!ready.value) prepareSurfaces('arcades')
+  watch(map, id => { if (!ready.value) prepareSurfaces(id) }, { immediate: true })
   preloadModels(['tireuse', 'medecin', 'combattant', 'rodeur', 'rapide', 'titan'])
   const { diceTable } = await import('../scene/dice')
   diceTable().warm()
@@ -52,6 +52,10 @@ function toggleCamera() {
   viewport.value?.setFollow(followCamera.value)
 }
 const state = ref<GameState>()
+const map = computed(() => state.value?.map ?? 'arcades')
+const plan = computed(() => plans[map.value])
+// La scène lit le plan courant à sa construction : il change avant elle.
+watch(map, usePlan, { immediate: true, flush: 'sync' })
 const targeting = ref(false)
 /** Action de classe en attente d’une case. */
 const aiming = ref<SpecialId>()
@@ -196,7 +200,7 @@ const errors: Record<string, string> = {
   skill_unavailable: 'Cette aptitude est verrouillée, déjà choisie ou déjà utilisée ce tour.',
   no_skill_target: 'Aucun survivant proche ne peut recevoir cette aptitude.',
   skill_already_prepared: 'Un effet de ce type est déjà prêt.',
-  no_line_of_sight: 'Un mur, une porte, une haie ou un angle bloque la ligne de vue.',
+  no_line_of_sight: 'Un mur, une porte, une haie, une dune ou la tempête bloque la ligne de vue.',
   out_of_range: 'Cette cible est hors de portée.',
   missing_components: 'Il manque un composant dans le sac.',
   invalid_recipient: 'Choisis un autre survivant en vie sur la même case.',
@@ -355,7 +359,7 @@ watch(enemyPhase, (active, _, onCleanup) => {
       if (next.revision !== state.value?.revision || next.phase !== state.value?.phase) {
         const blast = next.blasts.find(entry => entry.sequence > (state.value?.revision ?? 0))
         if (blast) message.value = 'Le réacteur d’un Titan a explosé en ' + blast.cell + '.' + blast.victims.map(({ player, damage }) => ' Joueur ' + player + ' : −' + damage + ' PV.').join('')
-        else if (next.phase === 'players') message.value = 'Les robots ont joué. Nouvelle manche.'
+        else if (next.phase === 'players') message.value = next.storm?.active ? 'La tempête se lève : dehors, plus personne ne voit au-delà de deux cases.' : 'Les robots ont joué. Nouvelle manche.'
         else message.value = ''
         state.value = next
       }
@@ -412,6 +416,13 @@ watch(turnSpent, (spent, _, onCleanup) => {
 
 const ended = computed(() => (state.value?.phase === 'won' || state.value?.phase === 'lost') && !endSeen.value && !combatDice.value && !appearanceLocked.value)
 
+/** La tempête s’annonce une manche à l’avance, pour laisser le temps de se mettre en place. */
+const stormNotice = computed(() => {
+  const storm = state.value?.storm
+  if (storm?.active) return 'Tempête de sable : 2 cases de vue dehors, pour tous.'
+  return storm?.rounds === 1 ? 'Tempête de sable à la prochaine manche.' : ''
+})
+
 const legend = computed(() => [
   { label: 'Survivants', kind: 'survivor' as const, count: state.value?.players.filter(player => player.hp > 0).length },
   { label: 'Robots', kind: 'robot' as const, count: displayedEnemies.value.filter(enemy => enemy.hp > 0).length },
@@ -428,7 +439,7 @@ const legend = computed(() => [
         v-if="state"
         ref="viewport"
         :targeting="targeting || !!aiming"
-        :label="'Plateau 3D de la ' + district.title"
+        :label="'Plateau 3D de la ' + plan.title"
         @select="select"
         @door="selectDoor"
         @ready="boardReady"
@@ -437,8 +448,9 @@ const legend = computed(() => [
     <template #heading>
       <header>
         <div class="kicker">PLATEAU 3D</div>
-        <h1>{{ district.title }}<span>.</span></h1>
-        <p>{{ district.name }}</p>
+        <h1>{{ plan.title }}<span>.</span></h1>
+        <p>{{ plan.name }}</p>
+        <p v-if="stormNotice" class="storm" :class="{ 'is-blowing': state?.storm?.active }" role="status">{{ stormNotice }}</p>
       </header>
     </template>
     <template #legend>
@@ -488,7 +500,7 @@ const legend = computed(() => [
   <EndDialog v-if="ended && state" :game="state" :busy="busy" @restart="act('new-game')" @close="endSeen = true" />
   <CombatDiceDialog v-if="combatDice && !reveal" :key="combatDice.sequence" :roll="combatDice" @done="combatDice = undefined" />
   <MoveDialog
-    v-if="crossing" :move="crossing" :actions="state?.actions ?? 0" :busy="busy" :roll="movementRoll"
+    v-if="crossing" :move="crossing" :desert="map === 'sables'" :actions="state?.actions ?? 0" :busy="busy" :roll="movementRoll"
     @cancel="closeCrossing" @confirm="confirmCrossing"
   />
   <AppearanceDialog v-if="reveal && state" :portals="state.portals" :appearance="reveal" :now="clock" />

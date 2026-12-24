@@ -34,7 +34,7 @@ local function shove_targets(state, board, player)
   if light == 0 and (robots_on(state, player.cell, 3) == 0 or player.rage < heavy_shove_cost) then return {} end
   local cells = {}
   for _, cell in ipairs(board.neighbors[player.cell]) do
-    if perception.can_cross(state, board.doors, player.cell, cell) and not perception.has_hedge(board.geometry.edges, player.cell, cell) then
+    if perception.can_cross(state, board.doors, player.cell, cell) and not perception.screened(board.geometry.edges, player.cell, cell) then
       cells[#cells + 1] = cell
     end
   end

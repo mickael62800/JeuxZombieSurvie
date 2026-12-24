@@ -1,5 +1,6 @@
 import * as T from 'three'
 import arcadesUrl from '../../assets/textures/arcades.webp'
+import sablesUrl from '../../assets/textures/sables.webp'
 import commonUrl from '../../assets/textures/commun.webp'
 import means from '../../assets/textures/moyennes.json'
 
@@ -17,7 +18,7 @@ export const layerOf = (name: SurfaceName) => names.indexOf(name)
 /** Côté d’une image de la planche, en points. */
 export const surfaceSize = 768
 
-const sheets = { arcades: arcadesUrl }
+const sheets = { arcades: arcadesUrl, sables: sablesUrl }
 export type SheetName = keyof typeof sheets
 /** `averages` : teinte moyenne de chaque matière, en lumière linéaire. */
 export type SurfaceSheet = { name: SheetName; image: CanvasImageSource; texture: T.DataArrayTexture; averages: T.Vector3[] }

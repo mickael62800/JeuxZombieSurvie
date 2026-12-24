@@ -4,7 +4,7 @@ local types = {
   { name = "Rôdeur", hp = 1, actions = 2, hit = 5, biteDamage = 1, trait = "Relais du réseau",
     description = "S’il te voit, il transmet ta position aux robots à dix cases. Détruis-le avant la fin de la manche pour couper le signal. À plusieurs sur une case, ils touchent à 4+." },
   { name = "Rapide", hp = 2, actions = 3, hit = 4, biteDamage = 2, trait = "Chasseur",
-    description = "Saute haies, barricades et chaussée inondée. Vise le survivant isolé, frappe une fois puis se replie." },
+    description = "Saute haies, dunes, remparts et barricades, court sur l’eau et le sable. Vise le survivant isolé, frappe une fois puis se replie." },
   { name = "Titan", hp = 5, actions = 1, hit = 3, biteDamage = 2, trait = "Forteresse",
     description = "Blindé de face : 1 dégât de moins par touche, sauf au contact ou dans le dos. Frappe toute la case, enfonce portes et barricades. À 2 PV ou moins, son réacteur explose à la fin du tour des robots." }
 }
@@ -58,8 +58,8 @@ local function spawn(state, location, mode, kind, count)
   end
 end
 
-function portals.ambush(state, cell)
-  spawn(state, { name = "Haie · " .. cell, cell = cell }, "ambush", 1, 1)
+function portals.ambush(state, cell, place)
+  spawn(state, { name = place .. " · " .. cell, cell = cell }, "ambush", 1, 1)
 end
 
 function portals.finish_appearance(state, now)

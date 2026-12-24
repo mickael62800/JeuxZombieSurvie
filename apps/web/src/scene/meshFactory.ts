@@ -1,6 +1,8 @@
 import * as T from 'three'
+import type { HeightAt } from './scenery/relief'
 
-export function createMeshFactory(board: T.Group) {
+/** `heightAt` : relief du sol, en cases ; les marqueurs posés sur le plateau en épousent la forme. */
+export function createMeshFactory(board: T.Group, heightAt?: HeightAt) {
   const materials = new Map<number, T.MeshStandardMaterial>()
   function material(color: number) {
     let result = materials.get(color)
@@ -24,6 +26,17 @@ export function createMeshFactory(board: T.Group) {
     return mesh(new T.BoxGeometry(w, h, d), color, x, y, z, parent)
   }
 
+  /** Couche de marqueurs au sol, à la même place que le plateau. */
+  const onGround = (parent: T.Object3D) => parent === board || parent.parent === board && parent.userData.sol === true
+  /** Plaque une forme à plat sur le sable ; `size` est son agrandissement. */
+  function drape(geometry: T.BufferGeometry, x: number, z: number, size = 1) {
+    if (!heightAt) return
+    const points = geometry.getAttribute('position')
+    for (let at = 0; at < points.count; at++) points.setZ(at, heightAt(x + points.getX(at) * size, z - points.getY(at) * size))
+    points.needsUpdate = true
+    geometry.computeBoundingSphere()
+  }
+
   const signals = new Map<number, { lit: T.MeshBasicMaterial; hidden: T.MeshBasicMaterial }>()
   const outline = new T.MeshBasicMaterial({ color: 0x05090b, transparent: true, opacity: .62, depthWrite: false })
 
@@ -38,6 +51,7 @@ export function createMeshFactory(board: T.Group) {
       }
       signals.set(color, paint)
     }
+    if (onGround(parent)) drape(geometry, x, z)
     const item = new T.Mesh(geometry, paint.lit)
     item.position.set(x, y, z)
     item.rotation.x = -Math.PI / 2
@@ -52,7 +66,9 @@ export function createMeshFactory(board: T.Group) {
   function ring(inner: number, outer: number, color: number, x: number, y: number, z: number, parent?: T.Object3D) {
     const item = signal(new T.RingGeometry(inner, outer, 48), color, x, y, z, parent)
     const border = Math.min(.018, (outer - inner) * .5)
-    const edge = new T.Mesh(new T.RingGeometry(inner - border, outer + border, 48), outline)
+    const rim = new T.RingGeometry(inner - border, outer + border, 48)
+    if (onGround(parent ?? board)) drape(rim, x, z)
+    const edge = new T.Mesh(rim, outline)
     edge.position.z = -.004
     edge.renderOrder = 1
     item.add(edge)
@@ -64,6 +80,7 @@ export function createMeshFactory(board: T.Group) {
     box,
     ring,
     signal,
+    drape,
     dispose() {
       signals.forEach(({ lit, hidden }) => { lit.dispose(); hidden.dispose() })
       outline.dispose()

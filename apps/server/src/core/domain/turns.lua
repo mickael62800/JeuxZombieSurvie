@@ -6,11 +6,25 @@ local enemy_intro_ms = 3000
 local paid_commands = { ["open-door"] = true, search = true, attack = true, craft = true, ["throw-item"] = true, ["give-item"] = true, interact = true }
 local special_commands = { mark = true, revive = true, adrenaline = true, shove = true, fury = true, taunt = true, ["close-door"] = true }
 
-function turns.new(doors, portal_definitions, team_spawn, random, mission_id)
+-- Des robots se cachent derrière les haies et les dunes, pas derrière un rempart.
+local hideouts = { hedge = "Haie", crest = "Dune" }
+
+--- Une tempête revient toutes les `every` manches ; `rounds` dit dans combien de manches.
+local function storm(board, round)
+  if not board.storm then return end
+  local rounds = -round % board.storm
+  return { active = rounds == 0, rounds = rounds }
+end
+
+function turns.new(boards, random, mission_id)
+  local mission = missions.new(mission_id, random)
+  local board = boards[mission.map]
+  local doors, team_spawn = board.doors, board.spawn
   local open_doors = {}
   for id in pairs(doors) do open_doors[id] = false end
   local actions_per_turn = progression.actions_per_turn(1)
   local state = {
+    map = mission.map, storm = storm(board, 1),
     round = 1, active = 1, actions = actions_per_turn, actionLimit = actions_per_turn, revision = 0, phase = "setup",
     doors = open_doors, catalog = cards.catalog, classes = classes.catalog, combinations = cards.combinations,
     players = {
@@ -18,10 +32,10 @@ function turns.new(doors, portal_definitions, team_spawn, random, mission_id)
       cards.player(team_spawn, "pistol"),
       cards.player(team_spawn, "baton")
     },
-    portals = portals.new(portal_definitions),
+    portals = portals.new(board.portals),
     robots = portals.robots, network = { ranged = 0, melee = 0 }, signals = {}, blasts = {},
     broken = {}, smashed = {}, explored = {},
-    enemies = {}, noises = {}, fires = {}, recipes = cards.recipes, missions = missions.catalog, mission = missions.new(mission_id, random)
+    enemies = {}, noises = {}, fires = {}, recipes = cards.recipes, missions = missions.catalog, mission = mission
   }
   for index, class_id in ipairs({ "marksman", "medic", "brawler" }) do
     classes.initialize(state.players[index], class_id)
@@ -66,8 +80,8 @@ local function movement(state, board, player, to)
     if enemy.hp > 0 and enemy.cell == from then enemies = enemies + 1 end
   end
   local escape_multiplier = player.buffs.escape and 1 or math.max(1, enemies * 2)
-  local hedge = obstacle and obstacle.kind == "hedge"
-  local ambush = hedge and #robots.visible(state, board, to) == 0
+  local hideout = obstacle and hideouts[obstacle.kind]
+  local ambush = hideout and #robots.visible(state, board, to) == 0
   return {
     cell = to, cost = base * escape_multiplier, enemies = enemies,
     obstacle = obstacle and obstacle.kind, water = water, ambush = ambush == true
@@ -192,6 +206,7 @@ local function finish_round(state, board, now, random)
   end
   portals.finish_appearance(state, now)
   state.round = state.round + 1
+  state.storm = storm(board, state.round)
   start_player(state, next_player(state, 0), random)
   state.activeEnemy, state.enemyDueAt, state.enemyMoved, state.enemyIntent, state.enemyMovers = nil, nil, nil, nil, nil
 end
@@ -344,13 +359,6 @@ function turns.apply(state, board, random, player_index, command, destination, n
     state.revision = state.revision + 1
     return
   end
-  if command == "choose-mission" then
-    if state.phase ~= "setup" then return "invalid_command" end
-    state.mission = missions.new(destination, random)
-    missions.update(state)
-    state.revision = state.revision + 1
-    return
-  end
   if state.appearance and now < state.appearance.endsAt then return "appearance_in_progress" end
   if state.phase ~= "players" then return "not_player_phase" end
   if player_index ~= state.active then return "wrong_turn" end
@@ -372,7 +380,7 @@ function turns.apply(state, board, random, player_index, command, destination, n
     if option.ambush then
       local value = random(6)
       movement_roll = { value = value, spawned = value == 1 }
-      if movement_roll.spawned then portals.ambush(state, destination) end
+      if movement_roll.spawned then portals.ambush(state, destination, hideouts[option.obstacle]) end
     end
     portals.trigger(state, destination)
   elseif command == "open-door" then

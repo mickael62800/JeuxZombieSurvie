@@ -1,4 +1,5 @@
 import { layerOf, surfaceCells, surfaceSize, type SurfaceName, type SurfaceSheet } from './surfaces'
+import { theme } from './theme'
 
 /** `cells` : largeur couverte par le motif, en cases. */
 type Pattern = { color: HTMLCanvasElement; relief: HTMLCanvasElement; cells: number; layer: number }
@@ -32,6 +33,17 @@ const recipes: Record<PatternName, Recipe> = {
   tomettes: { surface: 'tiles', tint: '#f0a987', rough: .55, depth: .6 },
   concrete: { surface: 'concrete', tint: '#ded8cd', rough: .7, depth: .7 },
   cobbles: { surface: 'cobbles', tint: '#e4d9c6', rough: .72, depth: .9 },
+}
+/** Teintes propres au désert ; les autres motifs gardent leur recette. */
+const desertRecipes: Partial<Record<PatternName, Recipe>> = {
+  asphalt: { surface: 'asphalt', wash: ['#b7a58d', .68], tint: '#ddd5ca', rough: .92, depth: 1.1 },
+  pavement: { surface: 'pavement', wash: ['#b7a184', .62], tint: '#d9cdbd', rough: .84, depth: 1 },
+  grass: { surface: 'grass', wash: ['#cdb598', .74], tint: '#efe6da', rough: .95, depth: .9 },
+  dirt: { surface: 'dirt', wash: ['#b59c7c', .55], tint: '#dfd3c2', rough: .94, depth: .9 },
+  tomettes: { surface: 'pavement', wash: ['#a8745a', .7], tint: '#dcc0ac', rough: .6, depth: .6 },
+  checker: { surface: 'tiles', rough: .3, depth: .6 },
+  tiles: { surface: 'tiles', rough: .3, depth: .6 },
+  cobbles: { surface: 'cobbles', wash: ['#c0a886', .4], tint: '#dccfbb', rough: .74, depth: 1 },
 }
 const tilesAcross = 8
 
@@ -83,5 +95,5 @@ export function createPatterns({ image }: SurfaceSheet): Record<PatternName, Pat
     bumps.putImageData(pixels, 0, 0)
     return { color, relief, cells, layer }
   }
-  return Object.fromEntries(Object.entries(recipes).map(([name, recipe]) => [name, draw(recipe)])) as Record<PatternName, Pattern>
+  return Object.fromEntries(Object.entries({ ...recipes, ...(theme().paved ? {} : desertRecipes) }).map(([name, recipe]) => [name, draw(recipe)])) as Record<PatternName, Pattern>
 }

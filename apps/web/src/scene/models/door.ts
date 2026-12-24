@@ -1,6 +1,7 @@
 import * as T from 'three'
-import { buildingAt, type Door } from '../../board/arcades'
+import { buildingAt, type Door } from '../../board/maps'
 import { createAssembly, looks } from '../scenery/shapes'
+import { theme } from '../scenery/theme'
 import { cell } from '../scenery/stage'
 
 const width = 1.82
@@ -9,6 +10,7 @@ const height = 1.96
 /** Porte entière dans son cadre. Le panneau invisible reçoit les clics, le battant peint pivote vers l’intérieur. */
 export function createDoor(scene: T.Object3D, material: T.Material, door: Door) {
   const building = buildingAt(door.x, Math.round(Number(door.inside.slice(1)) - 5))!
+  const { shutter } = theme()
   const hinge = new T.Group()
   hinge.position.set(door.x * cell - width / 2, .085, door.z * cell)
   scene.add(hinge)
@@ -40,14 +42,14 @@ export function createDoor(scene: T.Object3D, material: T.Material, door: Door) 
         for (let stripe = 0; stripe < 7; stripe++) leaf.box(.12, .11, .012, 0x7c7a66, -.72 + stripe * .24, .025, face * .072, { rz: 0, bevel: 0 })
       }
     } else {
-      leaf.box(width, .62, .09, 0x3f6f70, 0, 0, 0)
-      leaf.box(width, .14, .09, 0x3f6f70, 0, height - .14, 0)
-      for (const x of [-.84, 0, .84]) leaf.box(.14, height, .09, 0x3f6f70, x, 0, 0)
+      leaf.box(width, .62, .09, shutter.main, 0, 0, 0)
+      leaf.box(width, .14, .09, shutter.main, 0, height - .14, 0)
+      for (const x of [-.84, 0, .84]) leaf.box(.14, height, .09, shutter.main, x, 0, 0)
       for (const x of [-.42, .42]) {
         leaf.box(.72, 1.2, .025, 0x6d8d92, x, .62, 0, { look: looks.glass, bevel: 0 })
-        leaf.box(.5, .36, .03, 0x4f8081, x, .13, .045)
-        leaf.box(.5, .36, .03, 0x4f8081, x, .13, -.045)
-        leaf.box(.78, .05, .05, 0x3f6f70, x, 1.18, 0)
+        leaf.box(.5, .36, .03, shutter.pale, x, .13, .045)
+        leaf.box(.5, .36, .03, shutter.pale, x, .13, -.045)
+        leaf.box(.78, .05, .05, shutter.main, x, 1.18, 0)
       }
     }
     for (const face of faces) {

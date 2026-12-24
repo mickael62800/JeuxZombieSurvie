@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { GameState } from '../../../../../packages/protocol/game'
 import { createBoard } from '../../scene/board'
 import { loadSurfaces } from '../../scene/scenery/surfaces'
-import type { Door } from '../../board/arcades'
+import { type Door, type MapId, plan } from '../../board/maps'
 import type { Cell } from '../../board/types'
 
 defineProps<{ label: string; targeting?: boolean }>()
@@ -18,7 +18,7 @@ onMounted(async () => {
   // Le message d’attente s’affiche avant la construction du plateau, qui occupe la page un instant.
   await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
   try {
-    const sheet = await loadSurfaces('arcades')
+    const sheet = await loadSurfaces(plan.id as MapId)
     if (!host.value || disposed) return
     board = createBoard(host.value, sheet, cell => emit('select', cell), door => emit('door', door))
     emit('ready')

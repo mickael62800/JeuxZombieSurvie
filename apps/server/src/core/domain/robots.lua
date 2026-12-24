@@ -22,14 +22,15 @@ function robots.obstacle(state, terrain, from, to)
   return obstacle
 end
 
--- Le Rôdeur contourne tout, le Rapide saute haies, barricades et eau, le Titan enfonce portes et barricades.
+-- Le Rôdeur contourne tout, le Rapide saute tous les obstacles, le Titan enfonce portes et barricades. L’eau et le sable mou freinent les deux lourds.
 local function crossing(state, board, kind, from, to)
   if not perception.can_cross(state, board.doors, from, to) then return kind == 3 and 2 or nil, "door" end
   if kind == 2 then return 1 end
   local obstacle = robots.obstacle(state, board.terrain, from, to)
-  if obstacle and obstacle.kind == "hedge" then return end
+  if obstacle and obstacle.kind ~= "barricade" then return end
   if obstacle then return kind == 3 and 2 or nil, "barricade" end
-  return board.terrain.water[to] and 2 or 1, board.terrain.water[to] and "water" or nil
+  if board.terrain.water[to] or board.terrain.sand[to] then return 2, "soft" end
+  return 1
 end
 
 local function paths(state, board, kind, start)
@@ -199,7 +200,7 @@ local function advance(state, board, enemy, cell)
     return true
   end
   enemy.cell = cell
-  if obstacle == "water" then enemy.remaining = math.min(enemy.remaining, 1) end
+  if obstacle == "soft" then enemy.remaining = math.min(enemy.remaining, 1) end
   return true
 end
 

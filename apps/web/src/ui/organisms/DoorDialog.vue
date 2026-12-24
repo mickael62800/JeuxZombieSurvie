@@ -2,7 +2,7 @@
 import { onMounted, ref, watch } from 'vue'
 import DiceRoll from '../molecules/DiceRoll.vue'
 import BoardButton from '../atoms/BoardButton.vue'
-import type { Door } from '../../board/arcades'
+import type { Door } from '../../board/maps'
 import type { DoorRoll } from '../../../../../packages/protocol/game'
 
 const props = defineProps<{ door: Door; canRoll: boolean; busy: boolean; roll?: DoorRoll; message: string; forced: boolean }>()

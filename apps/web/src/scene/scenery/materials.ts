@@ -1,12 +1,11 @@
 import * as T from 'three'
-import { boardCenter, district } from '../../board/arcades'
+import { boardCenter, grid } from '../../board/maps'
+import { theme } from './theme'
 import { layerOf, surfaceShader, type SurfaceName, type SurfaceSheet } from './surfaces'
 
 export const maxFigures = 32
-/** Couleur du vide autour du plateau, vers laquelle les abords se fondent. */
-export const surroundColor = 0x111b20
 
-const { cellScale, columns, rows } = district
+const { cellScale, columns, rows } = grid
 
 /** Valeurs partagées par toutes les matières du décor. */
 export function createSharedUniforms(noise: T.Texture, sheet: SurfaceSheet) {
@@ -17,7 +16,7 @@ export function createSharedUniforms(noise: T.Texture, sheet: SurfaceSheet) {
     noiseMap: { value: noise },
     surfaceMap: { value: sheet.texture },
     surfaceMean: { value: sheet.averages },
-    surround: { value: new T.Color(surroundColor) },
+    surround: { value: new T.Color(theme().surround) },
     boardMiddle: { value: new T.Vector2(boardCenter.x, boardCenter.z).multiplyScalar(cellScale) },
     boardHalf: { value: new T.Vector2(columns, rows).multiplyScalar(cellScale / 2) },
     figures: { value: Array.from({ length: maxFigures }, () => new T.Vector3(0, -100, 0)) },

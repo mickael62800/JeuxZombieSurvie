@@ -1,23 +1,20 @@
-import { district } from '../../board/arcades'
+import { plan } from '../../board/maps'
 import type { Building } from '../../board/types'
 import { looks, type Look } from '../scenery/shapes'
 import { createRandom, type Random } from '../scenery/random'
+import { theme } from '../scenery/theme'
 import { cell, type Stage } from '../scenery/stage'
 import { furnish, furnishHall } from './furniture'
 import { drawIvy } from './vegetation'
 
 const wallHeight = 1.1
 const thickness = .26
-const capColor = 0x9f917b
 const woodwork = 0x6e4a30
-const teal = 0x3f6f70
 
-/** Une teinte par usage : le joueur reconnaît le bâtiment à sa façade. */
-const facades: Record<Building['kind'], number[]> = {
-  residence: [0xa58370, 0xa08a74, 0x977a6c],
-  cafe: [0x6f918c, 0x66888a],
-  shop: [0xa8664c, 0x9c6650],
-  workshop: [0x838c80, 0x79857f],
+/** Teinte de façade d’un bâtiment. */
+function facadeOf({ kind, name }: Building) {
+  const tints = theme().facades[kind]
+  return tints[name.length % tints.length]
 }
 
 type Segment = { x: number; z: number; turn: number; building: Building; door: boolean; front: boolean }
@@ -26,7 +23,8 @@ const plaster = (damage: number): Look => [.9, 0, damage, 0]
 
 function drawSegment(stage: Stage, random: Random, { x, building, door, front }: Segment) {
   const { walls, props } = stage
-  const tint = facades[building.kind][building.name.length % facades[building.kind].length]
+  const { cap, footing, shutter } = theme()
+  const tint = facadeOf(building)
   const damage = random.pick([.18, .28, .38, .5])
 
   /** Pan de mur de `from` à `to`, avec soubassement et couronnement. */
@@ -34,20 +32,20 @@ function drawSegment(stage: Stage, random: Random, { x, building, door, front }:
     const width = to - from
     const middle = (from + to) / 2
     walls.box(width, height, thickness, tint, middle, 0, 0, { look: plaster(capped ? damage : Math.max(damage, .5)), bevel: capped ? 0 : .02 })
-    walls.box(width, .16, thickness + .07, 0x6d675d, middle, 0, 0, { look: plaster(0), bevel: .02 })
-    if (capped) walls.box(width + .02, .075, thickness + .1, capColor, middle, height, 0, { look: plaster(0), bevel: .025 })
+    walls.box(width, .16, thickness + .07, footing, middle, 0, 0, { look: plaster(0), bevel: .02 })
+    if (capped) walls.box(width + .02, .075, thickness + .1, cap, middle, height, 0, { look: plaster(0), bevel: .025 })
   }
 
   if (door) {
     run(-1.3, -.96)
     run(.96, 1.3)
-    const jamb = building.kind === 'workshop' ? 0x4a5558 : building.kind === 'residence' ? woodwork : teal
+    const jamb = building.kind === 'workshop' ? 0x4a5558 : building.kind === 'residence' ? woodwork : shutter.main
     for (const side of [-1, 1]) {
       props.box(.13, 2.08, thickness + .1, jamb, side * .96, 0, 0, { look: looks.satin })
       props.box(.2, .1, thickness + .18, jamb, side * .96, 0, 0, { look: looks.satin })
     }
     props.box(2.18, .17, thickness + .12, jamb, 0, 2.02, 0, { look: looks.satin })
-    props.box(2.32, .06, thickness + .2, capColor, 0, 2.19, 0)
+    props.box(2.32, .06, thickness + .2, cap, 0, 2.19, 0)
     props.box(1.86, .035, .44, 0x7d766a, 0, 0, .04, { bevel: .012 })
     return
   }
@@ -61,9 +59,9 @@ function drawSegment(stage: Stage, random: Random, { x, building, door, front }:
     run(-1.3, -half)
     run(half, 1.3)
     walls.box(half * 2, sill, thickness, tint, 0, 0, 0, { look: plaster(damage), bevel: 0 })
-    walls.box(half * 2, .16, thickness + .07, 0x6d675d, 0, 0, 0, { look: plaster(0), bevel: .02 })
-    walls.box(half * 2 + .1, .06, thickness + .16, capColor, 0, sill, 0, { look: plaster(0), bevel: .02 })
-    const frame = building.kind === 'residence' ? 0x7a7565 : teal
+    walls.box(half * 2, .16, thickness + .07, footing, 0, 0, 0, { look: plaster(0), bevel: .02 })
+    walls.box(half * 2 + .1, .06, thickness + .16, cap, 0, sill, 0, { look: plaster(0), bevel: .02 })
+    const frame = building.kind === 'residence' ? 0x7a7565 : shutter.main
     for (const side of [-1, 1]) props.box(.07, wallHeight - sill, .1, frame, side * (half - .035), sill + .05, 0)
     props.box(.05, wallHeight - sill - .1, .08, frame, shopFront ? -.3 : 0, sill + .05, 0)
     for (let shard = 0; shard < 7; shard++) {
@@ -75,11 +73,11 @@ function drawSegment(stage: Stage, random: Random, { x, building, door, front }:
     }
     if (building.kind === 'residence') for (const side of [-1, 1]) {
       const hang = random.chance(.25) ? .16 : 0
-      props.box(.5, .5, .045, teal, side * (half + .28), .58, thickness / 2 + .04, { rz: side * hang })
-      for (let slat = 0; slat < 5; slat++) props.box(.42, .03, .06, 0x4a7c7c, side * (half + .28), .63 + slat * .09, thickness / 2 + .045, { rz: side * hang, bevel: 0 })
+      props.box(.5, .5, .045, shutter.main, side * (half + .28), .58, thickness / 2 + .04, { rz: side * hang })
+      for (let slat = 0; slat < 5; slat++) props.box(.42, .03, .06, shutter.light, side * (half + .28), .63 + slat * .09, thickness / 2 + .045, { rz: side * hang, bevel: 0 })
     }
     // Au sud, l’enseigne occupe la pièce de gauche : pas de store devant elle.
-    if (shopFront && !(building.front > 0 && x === building.x)) awning(stage, random, building.kind === 'cafe' ? [teal, 0x8b8a7c] : [0x7a4238, 0x8b8a7c])
+    if (shopFront && !(building.front > 0 && x === building.x)) awning(stage, random, building.kind === 'cafe' ? theme().awnings.cafe : theme().awnings.shop)
   } else if (choice > .84) {
     // Brèche : le mur descend en escalier, ses briques sont au sol.
     const start = random.range(-.7, -.2)
@@ -130,16 +128,9 @@ function awning({ props }: Stage, random: Random, [main, stripe]: number[]) {
   for (const side of [-1, 1]) props.box(.025, .025, .46, 0x3a4143, side * 1.02, .98, .3, { look: looks.metal, bevel: 0, rx: -.12 })
 }
 
-const signs: Record<string, [string, number]> = {
-  'Café du Square': ['CAFÉ DU SQUARE', 0xffb45e], 'Atelier municipal': ['ATELIER', 0x8fd6d2], 'Épicerie des Forges': ['ÉPICERIE', 0xff9d6b],
-  'Garage des Verriers': ['GARAGE', 0x8fd6d2], 'Café du Jardin': ['CAFÉ', 0xffb45e], 'Supérette du Levant': ['SUPÉRETTE', 0x9fe0c4],
-  'Dépôt des Quais': ['DÉPÔT', 0x8fd6d2], 'Buvette de la Promenade': ['BUVETTE', 0xffb45e], 'Halle du Marché': ['HALLE', 0xff9d6b],
-  'Atelier des Écluses': ['ÉCLUSES', 0x8fd6d2], 'Comptoir des Pêcheurs': ['COMPTOIR', 0x9fe0c4], 'Hangar de la Digue': ['HANGAR', 0x8fd6d2],
-}
-
 /** L’enseigne regarde toujours la caméra de départ : sur le mur de rue au sud, sur portique au nord. */
 function drawSign(stage: Stage, building: Building) {
-  const sign = signs[building.name]
+  const sign = theme().signs[building.name]
   if (!sign) return
   const { props } = stage
   const [text, tint] = sign
@@ -164,6 +155,7 @@ function drawSign(stage: Stage, building: Building) {
 
 /** Bâtiments sans toit, coupés à hauteur de taille ; un mur mitoyen n’est dessiné qu’une fois. */
 export function drawBuildings(stage: Stage) {
+  const { cap } = theme()
   const segments = new Map<string, Segment>()
   function claim(segment: Segment) {
     const key = `${segment.x}:${segment.z}`
@@ -171,7 +163,7 @@ export function drawBuildings(stage: Stage) {
     if (!known || segment.door || (segment.front && !known.door)) segments.set(key, segment)
   }
   const corners = new Map<string, Building>()
-  for (const building of district.buildings as Building[]) {
+  for (const building of plan.buildings as Building[]) {
     for (let room = 0; room < 3; room++) {
       const x = building.x + room
       for (const side of [-1, 1]) {
@@ -193,19 +185,19 @@ export function drawBuildings(stage: Stage) {
   }
   for (const [key, building] of corners) {
     const [x, z] = key.split(':').map(Number)
-    const tint = facades[building.kind][building.name.length % facades[building.kind].length]
+    const tint = facadeOf(building)
     stage.walls.box(.37, 1.2, .37, tint, x * cell, .06, z * cell, { look: plaster(.12), bevel: .03 })
-    stage.walls.box(.45, .09, .45, capColor, x * cell, 1.25, z * cell, { look: plaster(0), bevel: .03 })
+    stage.walls.box(.45, .09, .45, cap, x * cell, 1.25, z * cell, { look: plaster(0), bevel: .03 })
   }
 
-  for (const building of district.buildings as Building[]) {
+  for (const building of plan.buildings as Building[]) {
     const random = createRandom(building.name)
-    const tint = facades[building.kind][building.name.length % facades[building.kind].length]
+    const tint = facadeOf(building)
     for (const side of [-1, 1] as const) {
       const x = (building.x + 1 + side * .5) * cell
       const z = (building.z - building.front * .27) * cell
       stage.walls.box(.17, 1, .43 * cell, tint, x, .06, z, { look: plaster(.3), bevel: 0 })
-      stage.walls.box(.23, .06, .43 * cell + .05, capColor, x, 1.06, z, { look: plaster(0), bevel: .02 })
+      stage.walls.box(.23, .06, .43 * cell + .05, cap, x, 1.06, z, { look: plaster(0), bevel: .02 })
       stage.footprints.push({ x: x / cell, z: z / cell, width: .12, depth: .45, strength: .8 })
       stage.props.at({ x: (building.x + 1 + side) * cell, y: .065, z: building.z * cell }, () =>
         furnish(stage, random, building, side, building.name === 'Atelier municipal'))
